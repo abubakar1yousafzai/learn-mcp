@@ -6,6 +6,26 @@ const PROTOCOL_VERSION = "2026-07-28";
 // Sends one tools/call through the Worker's real fetch handler, exactly as a
 // client would over Streamable HTTP. Since 2026-07-28 there is no initialize
 // handshake: the version and client details travel with every request.
+const META = {
+  "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
+  "io.modelcontextprotocol/clientInfo": { name: "stateless-test", version: "1.0.0" },
+  "io.modelcontextprotocol/clientCapabilities": {},
+};
+
+// Asks for the tool list, the same way a client does before the model picks a tool.
+async function listTools(): Promise<Response> {
+  return exports.default.fetch("http://example.com/mcp", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "mcp-protocol-version": PROTOCOL_VERSION,
+      "mcp-method": "tools/list",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: { _meta: META } }),
+  });
+}
+
 async function callTool(id: number, name: string, args: Record<string, unknown>): Promise<Response> {
   return exports.default.fetch("http://example.com/mcp", {
     method: "POST",
@@ -55,6 +75,42 @@ async function call(id: number, name: string, args: Record<string, unknown>): Pr
   expect(message.error, JSON.stringify(message.error)).toBeUndefined();
   return message.result;
 }
+
+describe("tool contract", () => {
+  it("advertises a title, an output schema and the right annotations for every tool", async () => {
+    const message = await readMessage(await listTools());
+    const tools = Object.fromEntries(message.result.tools.map((t: any) => [t.name, t]));
+    expect(Object.keys(tools).sort()).toEqual(["create_note", "delete_note", "get_note", "list_notes"]);
+
+    for (const tool of Object.values<any>(tools)) {
+      expect(tool.title).toBeTruthy();
+      expect(tool.outputSchema).toBeTruthy();
+    }
+    // Read tools: safe to run without asking.
+    expect(tools.list_notes.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+    expect(tools.get_note.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+    // Writes: create adds data, delete removes it for good.
+    expect(tools.create_note.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
+    expect(tools.delete_note.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
+  });
+
+  it("returns structured content and a short text summary from every tool", async () => {
+    const created = await call(1, "create_note", { title: "Summary check", body: "Short text please." });
+    const id = created.structuredContent.id;
+    const results = [
+      created,
+      await call(2, "list_notes", { limit: 5 }),
+      await call(3, "get_note", { id }),
+      await call(4, "delete_note", { id }),
+    ];
+    for (const result of results) {
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent).toBeTypeOf("object");
+      expect(result.content[0].type).toBe("text");
+      expect(result.content[0].text.length).toBeGreaterThan(0);
+    }
+  });
+});
 
 describe("notes in Workers KV", () => {
   it("keeps 20 notes created concurrently, each readable by its own ID", async () => {
