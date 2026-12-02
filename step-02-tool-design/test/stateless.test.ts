@@ -1,5 +1,5 @@
-import { exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { env, exports } from "cloudflare:workers";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const PROTOCOL_VERSION = "2026-07-28";
 
@@ -162,10 +162,56 @@ describe("notes in Workers KV", () => {
     expect(again.content[0].text).toContain("list_notes");
   });
 
-  it("rejects input that breaks the schema", async () => {
-    const badId = await call(1, "get_note", { id: "42" });
-    expect(badId.isError).toBe(true);
-    const badCategory = await call(2, "create_note", { title: "x", body: "y", category: "gossip" });
-    expect(badCategory.isError).toBe(true);
+});
+
+describe("errors the model can act on", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  // Each bad call must come back as a tool error (not a crash), naming the
+  // field and saying how to fix it.
+  it.each([
+    ["get_note", { id: "42" }, ["id", "list_notes"]],
+    ["get_note", {}, ["id is required", "list_notes"]],
+    ["create_note", { body: "y" }, ["title is required"]],
+    ["create_note", { title: "x", body: "y", category: "gossip" }, ["category", "follow_up"]],
+    ["create_note", { title: "x".repeat(101), body: "y" }, ["100 characters"]],
+    ["list_notes", { limit: 500 }, ["at most 50", "nextCursor"]],
+    ["list_notes", { cursor: "" }, ["Leave it out"]],
+  ])("%s %j explains the bad input", async (tool, args, hints) => {
+    const result = await call(1, tool, args);
+    expect(result.isError).toBe(true);
+    for (const hint of hints) expect(result.content[0].text).toContain(hint);
+  });
+
+  it("says a missing note may be gone and points to list_notes", async () => {
+    const missing = "note_1234567890123abcdef12";
+    for (const tool of ["get_note", "delete_note"]) {
+      const result = await call(1, tool, { id: missing });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain(missing);
+      expect(result.content[0].text).toContain("list_notes");
+    }
+  });
+
+  it("turns a KV outage into a recoverable error without internals", async () => {
+    vi.spyOn(env.NOTES, "get").mockRejectedValue(new Error("KV GET failed: 503 secret internals"));
+    const result = await call(1, "get_note", { id: "note_1234567890123abcdef12" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("could not be reached");
+    expect(result.content[0].text).not.toContain("secret internals");
+  });
+
+  it("tells the model to check before retrying a failed create", async () => {
+    vi.spyOn(env.NOTES, "put").mockRejectedValue(new Error("KV PUT failed"));
+    const result = await call(1, "create_note", { title: "x", body: "y" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("Call list_notes first");
+  });
+
+  it("suggests starting over when a cursor is rejected", async () => {
+    vi.spyOn(env.NOTES, "list").mockRejectedValue(new Error("KV LIST failed: 400 invalid cursor"));
+    const result = await call(1, "list_notes", { cursor: "stale-cursor" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("without cursor");
   });
 });

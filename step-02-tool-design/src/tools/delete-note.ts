@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { deleteNote, noteIdSchema } from "../notes/store";
+import { storageError, toolError } from "./errors";
 
 const inputSchema = z.object({ id: noteIdSchema });
 
@@ -29,12 +30,18 @@ export function registerDeleteNote(server: McpServer): void {
       },
     },
     async ({ id }) => {
-      const existed = await deleteNote(id);
+      let existed;
+      try {
+        existed = await deleteNote(id);
+      } catch (error) {
+        // Deleting is idempotent, so a plain retry is safe.
+        return storageError("delete_note", error);
+      }
       if (!existed) {
-        return {
-          isError: true,
-          content: [{ type: "text", text: `No note has the ID ${id}, so nothing was deleted. Call list_notes to see the IDs that exist.` }],
-        };
+        return toolError(
+          `No note has the ID ${id}, so nothing was deleted. It may already be gone. ` +
+            "Call list_notes to see the IDs that exist.",
+        );
       }
       const result = { id, deleted: true as const };
       return {

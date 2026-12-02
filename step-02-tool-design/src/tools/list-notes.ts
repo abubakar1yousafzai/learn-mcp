@@ -1,22 +1,23 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { categorySchema, listNotes, noteSummarySchema } from "../notes/store";
+import { storageError } from "./errors";
 
 const inputSchema = z.object({
   category: categorySchema
     .optional()
     .describe("Only return notes of this kind. Leave it out to list every kind."),
   limit: z
-    .number()
-    .int()
-    .min(1)
-    .max(50)
+    .number({ error: "limit must be a number from 1 to 50." })
+    .int("limit must be a whole number from 1 to 50.")
+    .min(1, "limit must be at least 1.")
+    .max(50, "limit can be at most 50. To see more notes, call list_notes again with the nextCursor it returns.")
     .default(10)
     .describe("How many notes to return, 1 to 50. Defaults to 10."),
   cursor: z
     .string()
-    .min(1)
-    .max(1024)
+    .min(1, "cursor must not be empty. Leave it out to get the first page.")
+    .max(1024, "cursor is too long to be one list_notes returned. Leave it out to get the first page.")
     .optional()
     .describe("The nextCursor from a previous list_notes call, to get the next page. Leave it out for the first page."),
 });
@@ -48,9 +49,30 @@ export function registerListNotes(server: McpServer): void {
       },
     },
     async ({ category, limit, cursor }) => {
-      const result = await listNotes({ category, limit, cursor });
+      let result;
+      try {
+        result = await listNotes({ category, limit, cursor });
+      } catch (error) {
+        // KV rejects a cursor that is made up, mistyped or too old. That is
+        // the likeliest cause when one was passed, and starting over fixes it.
+        if (cursor !== undefined) {
+          return storageError(
+            "list_notes",
+            error,
+            "If you passed a cursor, it may be invalid or expired: call list_notes again without cursor to start from the newest notes.",
+          );
+        }
+        return storageError("list_notes", error);
+      }
       const lines = result.notes.map((n) => `- ${n.title} [${n.category}] (${n.id})`);
-      const header = result.notes.length === 0 ? "No notes found." : `Found ${result.notes.length} note(s):`;
+      let header = `Found ${result.notes.length} note(s):`;
+      if (result.notes.length === 0) {
+        // An empty page is not an error, but the model should know why it is
+        // empty and what it can do next.
+        header = category
+          ? `No ${category} notes on this page.`
+          : "No notes saved yet. Use create_note when the user wants to save one.";
+      }
       const more = result.nextCursor ? "\nMore notes exist: call list_notes again with the nextCursor." : "";
       return {
         content: [{ type: "text", text: [header, ...lines].join("\n") + more }],

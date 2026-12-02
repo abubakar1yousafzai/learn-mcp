@@ -13,7 +13,7 @@ export const categorySchema = z.enum(NOTE_CATEGORIES);
 // IDs look like "note_" + 13 digits + 8 hex characters. The digits put the
 // newest note first in KV's alphabetical listing (see newNoteId below).
 export const noteIdSchema = z
-  .string()
+  .string({ error: "id is required: pass a note ID. Use list_notes to find one." })
   .trim()
   .regex(/^note_\d{13}[0-9a-f]{8}$/, "Not a note ID. IDs look like note_8234567890123a1b2c3d4. Use list_notes to find one.")
   .describe("The note's ID exactly as list_notes or create_note returned it, for example \"note_8234567890123a1b2c3d4\".");

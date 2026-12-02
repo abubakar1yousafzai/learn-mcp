@@ -1,22 +1,24 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { categorySchema, createNote, noteSchema } from "../notes/store";
+import { storageError } from "./errors";
 
 const inputSchema = z.object({
   title: z
-    .string()
+    .string({ error: "title is required: a short headline for the note." })
     .trim()
     .min(1, "title must not be empty")
     .max(100, "title must be 100 characters or fewer")
     .describe("A short headline, for example \"Call with Ali at Karachi Foods\"."),
   body: z
-    .string()
+    .string({ error: "body is required: the text of the note." })
     .trim()
     .min(1, "body must not be empty")
     .max(2000, "body must be 2,000 characters or fewer")
     .describe("The note itself, in the user's words, for example \"Wants a price list by Friday.\""),
   category: categorySchema
     .default("general")
+    // The enum's own message lists the allowed values, so the model can pick one.
     .describe("What kind of note this is: a call, a meeting, a follow_up to do, an order, or general. Defaults to general."),
 });
 
@@ -40,7 +42,18 @@ export function registerCreateNote(server: McpServer): void {
       },
     },
     async ({ title, body, category }) => {
-      const note = await createNote({ title, body, category });
+      let note;
+      try {
+        note = await createNote({ title, body, category });
+      } catch (error) {
+        // The write may or may not have landed, and a blind retry could save
+        // the note twice, so the model checks first.
+        return storageError(
+          "create_note",
+          error,
+          "The note may or may not have been saved. Call list_notes first, and only call create_note again if the note is not there.",
+        );
+      }
       return {
         content: [{ type: "text", text: `Saved note "${note.title}" with ID ${note.id}.` }],
         structuredContent: note,
