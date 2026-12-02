@@ -129,7 +129,7 @@ describe("notes in Workers KV", () => {
       expect(result.isError).not.toBe(true);
       expect(result.structuredContent.title).toBe(titles[i]);
     });
-  }, 30_000); // 40 calls to local KV on a cold start can pass the 5 s default
+  });
 
   it("lists newest first, filters by category and pages with a cursor", async () => {
     const first = await call(1, "create_note", { title: "Older meeting", body: "Met the buyer.", category: "meeting" });

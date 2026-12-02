@@ -9,4 +9,9 @@ export default defineConfig({
       wrangler: { configPath: "./wrangler.jsonc" },
     }),
   ],
+  test: {
+    // The first tests start workerd and local KV from cold, which can pass
+    // vitest's 5 s default on a slow machine.
+    testTimeout: 30_000,
+  },
 });
