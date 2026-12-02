@@ -3,11 +3,10 @@ import { describe, expect, it } from "vitest";
 
 const PROTOCOL_VERSION = "2026-07-28";
 
-// Sends one tools/call to greet through the Worker's real fetch handler,
-// exactly as a client would over Streamable HTTP. Since 2026-07-28 there is
-// no initialize handshake: the version and client details travel with
-// every request.
-async function callGreet(id: number, name: string): Promise<Response> {
+// Sends one tools/call through the Worker's real fetch handler, exactly as a
+// client would over Streamable HTTP. Since 2026-07-28 there is no initialize
+// handshake: the version and client details travel with every request.
+async function callTool(id: number, name: string, args: Record<string, unknown>): Promise<Response> {
   return exports.default.fetch("http://example.com/mcp", {
     method: "POST",
     headers: {
@@ -15,15 +14,15 @@ async function callGreet(id: number, name: string): Promise<Response> {
       accept: "application/json, text/event-stream",
       "mcp-protocol-version": PROTOCOL_VERSION,
       "mcp-method": "tools/call",
-      "mcp-name": "greet",
+      "mcp-name": name,
     },
     body: JSON.stringify({
       jsonrpc: "2.0",
       id,
       method: "tools/call",
       params: {
-        name: "greet",
-        arguments: { name },
+        name,
+        arguments: args,
         _meta: {
           "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
           "io.modelcontextprotocol/clientInfo": { name: "stateless-test", version: "1.0.0" },
@@ -51,28 +50,66 @@ async function readMessage(response: Response): Promise<any> { // any: raw JSON-
   return JSON.parse(text);
 }
 
-describe("stateless server", () => {
-  it("answers 20 concurrent greet calls, each with its own name", async () => {
-    const names = Array.from({ length: 20 }, (_, i) => `Customer ${i + 1}`);
+async function call(id: number, name: string, args: Record<string, unknown>): Promise<any> { // any: see readMessage
+  const message = await readMessage(await callTool(id, name, args));
+  expect(message.error, JSON.stringify(message.error)).toBeUndefined();
+  return message.result;
+}
 
-    // Fire all 20 at once, so requests overlap inside the same Worker.
-    const responses = await Promise.all(names.map((name, i) => callGreet(i + 1, name)));
-    const messages = await Promise.all(responses.map(readMessage));
+describe("notes in Workers KV", () => {
+  it("keeps 20 notes created concurrently, each readable by its own ID", async () => {
+    const titles = Array.from({ length: 20 }, (_, i) => `Customer ${i + 1}`);
 
-    messages.forEach((message, i) => {
-      const name = names[i];
-      expect(message.error, JSON.stringify(message.error)).toBeUndefined();
-      expect(message.id).toBe(i + 1);
-      expect(message.result.isError).not.toBe(true);
-      expect(message.result.structuredContent.greeting).toContain(name);
-      expect(message.result.content[0].text).toContain(name);
+    // Fire all 20 at once, so requests overlap inside the same Worker. Each
+    // request gets a fresh server, so the notes can only survive via KV.
+    const created = await Promise.all(
+      titles.map((title, i) => call(i + 1, "create_note", { title, body: `Call ${title} back.`, category: "call" })),
+    );
+    const ids: string[] = created.map((r) => r.structuredContent.id);
+    expect(new Set(ids).size).toBe(20);
 
-      // No other caller's name leaked into this answer.
-      for (const other of names) {
-        if (other !== name) {
-          expect(message.result.structuredContent.greeting).not.toContain(`${other}!`);
-        }
-      }
+    const fetched = await Promise.all(ids.map((id, i) => call(100 + i, "get_note", { id })));
+    fetched.forEach((result, i) => {
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent.title).toBe(titles[i]);
     });
+  }, 30_000); // 40 calls to local KV on a cold start can pass the 5 s default
+
+  it("lists newest first, filters by category and pages with a cursor", async () => {
+    const first = await call(1, "create_note", { title: "Older meeting", body: "Met the buyer.", category: "meeting" });
+    // IDs sort by millisecond, so make sure the second note is created later.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const second = await call(2, "create_note", { title: "Newer order", body: "Ordered 40 cartons.", category: "order" });
+
+    const all = await call(3, "list_notes", { limit: 2 });
+    expect(all.structuredContent.notes.map((n: any) => n.id)).toEqual([second.structuredContent.id, first.structuredContent.id]);
+
+    const meetings = await call(4, "list_notes", { category: "meeting" });
+    expect(meetings.structuredContent.notes.every((n: any) => n.category === "meeting")).toBe(true);
+
+    const page1 = await call(5, "list_notes", { limit: 1 });
+    expect(page1.structuredContent.nextCursor).toBeTypeOf("string");
+    const page2 = await call(6, "list_notes", { limit: 1, cursor: page1.structuredContent.nextCursor });
+    expect(page2.structuredContent.notes[0].id).not.toBe(page1.structuredContent.notes[0].id);
+  });
+
+  it("deletes a note, then reports a recoverable error for that ID", async () => {
+    const note = await call(1, "create_note", { title: "Temp", body: "Delete me." });
+    expect(note.structuredContent.category).toBe("general");
+    const id = note.structuredContent.id;
+
+    const deleted = await call(2, "delete_note", { id });
+    expect(deleted.structuredContent).toEqual({ id, deleted: true });
+
+    const again = await call(3, "get_note", { id });
+    expect(again.isError).toBe(true);
+    expect(again.content[0].text).toContain("list_notes");
+  });
+
+  it("rejects input that breaks the schema", async () => {
+    const badId = await call(1, "get_note", { id: "42" });
+    expect(badId.isError).toBe(true);
+    const badCategory = await call(2, "create_note", { title: "x", body: "y", category: "gossip" });
+    expect(badCategory.isError).toBe(true);
   });
 });

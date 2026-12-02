@@ -1,0 +1,40 @@
+import type { McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import { getNote, noteIdSchema, noteSchema } from "../notes/store";
+
+const inputSchema = z.object({ id: noteIdSchema });
+
+export function registerGetNote(server: McpServer): void {
+  server.registerTool(
+    "get_note",
+    {
+      title: "Get a note",
+      description:
+        "Return one sales note in full (title, body, category, creation time) by its ID. " +
+        "Use this when the user wants to read or quote a specific note. " +
+        "If you do not have the ID, call list_notes first to find it.",
+      inputSchema,
+      outputSchema: noteSchema,
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ id }) => {
+      const note = await getNote(id);
+      if (!note) {
+        // A recoverable error: it tells the model what to try next.
+        return {
+          isError: true,
+          content: [{ type: "text", text: `No note has the ID ${id}. Call list_notes to see the IDs that exist.` }],
+        };
+      }
+      return {
+        content: [{ type: "text", text: `${note.title} [${note.category}], created ${note.createdAt}\n\n${note.body}` }],
+        structuredContent: note,
+      };
+    },
+  );
+}

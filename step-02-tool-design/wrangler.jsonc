@@ -5,6 +5,16 @@
   // The day this step was created. No nodejs_compat flag: Node.js
   // compatibility is on by default for dates from 2026-08-04.
   "compatibility_date": "2026-12-02",
+  // Where the notes live. Create the namespace with
+  //   npx wrangler kv namespace create NOTES
+  // and paste the id it prints here. Local dev and tests use a local
+  // simulated namespace, so they work before you do.
+  "kv_namespaces": [
+    {
+      "binding": "NOTES",
+      "id": "cc839ffccf7949b18597d1b5c494e6b2"
+    }
+  ],
   "observability": {
     "enabled": true
   }
