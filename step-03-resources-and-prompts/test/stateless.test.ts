@@ -226,6 +226,43 @@ describe("notes as resources", () => {
   });
 });
 
+describe("summarize_notes prompt", () => {
+  it("is listed with one optional tag argument", async () => {
+    const message = await rpc("prompts/list");
+    const prompt = message.result.prompts.find((p: any) => p.name === "summarize_notes");
+    expect(prompt.title).toBeTruthy();
+    expect(prompt.description).toBeTruthy();
+    expect(prompt.arguments).toHaveLength(1);
+    expect(prompt.arguments[0]).toMatchObject({ name: "tag" });
+    expect(prompt.arguments[0].required).not.toBe(true);
+  });
+
+  it("without a tag, asks for all notes from the last 7 days through the notes tools and resources", async () => {
+    const message = await rpc("prompts/get", { name: "summarize_notes", arguments: {} }, "summarize_notes");
+    expect(message.error).toBeUndefined();
+    const [first] = message.result.messages;
+    expect(first.role).toBe("user");
+    const text: string = first.content.text;
+    expect(text).toContain("Call list_notes.");
+    expect(text).toContain("note://");
+    expect(text).toContain("get_note");
+    expect(text).toContain("Do not create, change or delete");
+    const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    expect(text).toContain(since);
+  });
+
+  it("with a tag, filters list_notes by that category", async () => {
+    const message = await rpc("prompts/get", { name: "summarize_notes", arguments: { tag: "order" } }, "summarize_notes");
+    expect(message.result.messages[0].content.text).toContain('Call list_notes with category "order"');
+  });
+
+  it("refuses a tag that is not a note category with -32602", async () => {
+    const message = await rpc("prompts/get", { name: "summarize_notes", arguments: { tag: "gossip" } }, "summarize_notes");
+    expect(message.result).toBeUndefined();
+    expect(message.error.code).toBe(-32602);
+  });
+});
+
 // The test runner cannot read a subscriptions/listen stream while another
 // request writes to it (each fetch here is its own request context), so this
 // checks that the tools call the handler's notify. The stream itself is

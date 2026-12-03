@@ -1,4 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/server";
+import { registerSummarizeNotes } from "./prompts/summarize-notes";
 import { registerNoteResources } from "./resources/notes";
 import { registerCreateNote } from "./tools/create-note";
 import { registerDeleteNote } from "./tools/delete-note";
@@ -28,6 +29,7 @@ export function createServer(hooks: ServerHooks): McpServer {
   registerDeleteNote(server, hooks.onNotesChanged);
 
   registerNoteResources(server);
+  registerSummarizeNotes(server);
 
   return server;
 }
