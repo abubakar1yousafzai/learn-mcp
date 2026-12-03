@@ -1,6 +1,6 @@
 # Step 03 notes: Resources and Prompts
 
-Live `/mcp` URL: not deployed yet (it will be `https://learn-mcp-step-03.fde-bootcamp.workers.dev/mcp` after the deploy step).
+Live `/mcp` URL: https://learn-mcp-step-03.fde-bootcamp.workers.dev/mcp
 
 ## What this step adds
 
@@ -94,8 +94,12 @@ They read the same note through the same `getNote` function in `src/notes/store.
 3. **`resources/list` stops at the newest 50 notes.** The SDK gives a template's list callback no cursor, so the list can't page. That is fine at this size, and older notes are still readable by URI and through `list_notes`. If a rep ends up with hundreds of notes, a better design is a few fixed resources such as "this week's notes" instead of one long list.
 4. **Nothing should move from tool to resource or back.** The writes must stay tools. The two read tools stay, for the reason above.
 
+## Testing
+
+Tested the live server in Claude, ChatGPT and the MCP Inspector: a note attached as a resource and the `summarize_notes` prompt worked in all three. Screenshots: `claude.png`, `claude-2.png`, `chatgpt.png`, `chatgpt-2.png`, `mcp-inspector-resources.png` and `mcp-inspector-prompt.png`.
+
 ## Reflection
 
-- What I learned:
-- What was hard and how I got past it:
-- What I will learn next on my own:
+- What I learned: I learned what a resource is: read-only data at a fixed URI (like `note://{id}`) that the user or the app chooses to attach, while the model chooses tools. I also understood how the notification feature works: after a note is created or deleted, the server sends `list_changed` (and `resources/updated` for a deleted note), but only to clients that keep a `subscriptions/listen` stream open, and only if the server declares the capability for it.
+- What was hard and how I got past it: Testing the `subscriptions/listen` stream in Vitest was hard, because the test runner could not read the stream while another request wrote to it ("Cannot perform I/O on behalf of a different request"). I got past it by checking in the tests that the tools call `handler.notify`, and by checking the real stream by hand with curl against `npm run dev`.
+- What I will learn next on my own: How to make a notification reach every copy of the Worker, not only the one that holds the listen stream, using Durable Objects (step 11), because in production Cloudflare runs many copies and the in-memory event bus only reaches its own.
