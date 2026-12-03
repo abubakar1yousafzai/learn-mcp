@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "learn-mcp-step-04",
+  "main": "src/index.ts",
+  // The day this step was created. No nodejs_compat flag: Node.js
+  // compatibility is on by default for dates from 2026-08-04.
+  "compatibility_date": "2026-12-03",
+  // Where the notes live. This step has its own namespace, never step 03's,
+  // so step 03 keeps working while it is graded. Created with
+  //   npx wrangler kv namespace create learn-mcp-step-04-notes
+  // and the id it printed pasted here. Local dev and tests use a local
+  // simulated namespace.
+  "kv_namespaces": [
+    {
+      "binding": "NOTES",
+      "id": "a36a2e4a9f81484292baf5b063c0e894"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}
