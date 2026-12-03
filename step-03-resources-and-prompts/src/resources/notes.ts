@@ -17,7 +17,8 @@ import { getNote, listNotes, noteIdSchema, type Note } from "../notes/store";
 // readable by URI, and list_notes pages through all of them.
 const LIST_LIMIT = 50;
 
-const uriFor = (id: string) => `note://${id}`;
+// The one place that turns a note ID into its resource URI.
+export const noteUri = (id: string) => `note://${id}`;
 
 // What the client attaches: plain Markdown, so a person and the model can
 // both read it as it is.
@@ -40,7 +41,7 @@ export function registerNoteResources(server: McpServer): void {
         }
         return {
           resources: page.notes.map((note) => ({
-            uri: uriFor(note.id),
+            uri: noteUri(note.id),
             name: note.title,
             title: note.title,
             description: `A ${note.category} note from ${note.createdAt.slice(0, 10)}.`,

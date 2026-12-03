@@ -1,6 +1,8 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { deleteNote, noteIdSchema } from "../notes/store";
+import { noteUri } from "../resources/notes";
+import type { ServerHooks } from "../server";
 import { storageError, toolError } from "./errors";
 
 const inputSchema = z.object({ id: noteIdSchema });
@@ -10,7 +12,7 @@ const outputSchema = z.object({
   deleted: z.literal(true).describe("Always true: the note is gone."),
 });
 
-export function registerDeleteNote(server: McpServer, onNotesChanged: () => void): void {
+export function registerDeleteNote(server: McpServer, hooks: ServerHooks): void {
   server.registerTool(
     "delete_note",
     {
@@ -43,8 +45,10 @@ export function registerDeleteNote(server: McpServer, onNotesChanged: () => void
             "Call list_notes to see the IDs that exist.",
         );
       }
-      // Only when a note was really removed: a miss changes no list.
-      onNotesChanged();
+      // Only when a note was really removed: a miss changes nothing. The
+      // list lost a note, and that one note's resource is gone.
+      hooks.onNotesChanged();
+      hooks.onNoteDeleted(noteUri(id));
       const result = { id, deleted: true as const };
       return {
         content: [{ type: "text", text: `Deleted note ${id}.` }],

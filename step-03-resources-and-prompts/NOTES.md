@@ -53,6 +53,47 @@ MCP prompts are still in the 2026-07-28 spec and are not deprecated. They are si
 
 One caveat: Skills over MCP is still a Beta extension, and client support is rolling out (see the [client support matrix](https://modelcontextprotocol.io/extensions/client-matrix)). So "better across clients" is the direction, not something every client supports yet.
 
+## Tool, resource or prompt? A review of the whole server
+
+The test I used for each feature:
+
+- **Does it change anything?** Then it must be a tool. Resources are read-only and prompts only write a message.
+- **Who should decide when it is used?** The model: a tool. The user or the app, to add context on purpose: a resource. The user, to start a repeated task: a prompt.
+- **Does it need inputs the model chooses (filters, paging)?** That points to a tool.
+
+### Tools (the model decides)
+
+| Feature | Why it is a tool |
+| --- | --- |
+| `list_notes` | The model needs it in the middle of a task, with inputs it chooses: a category filter, a page size and a cursor. It is also how the model finds an ID it doesn't have. Read-only, so it is marked `readOnlyHint: true`. |
+| `get_note` | The model reads one note when the conversation needs it, for example to quote it. This overlaps the `note://{id}` resource on purpose (see below). |
+| `create_note` | It writes to KV, so it has a side effect. Only a tool can do that. Not idempotent: two calls save two notes. |
+| `delete_note` | It removes data for good, so it is a tool marked `destructiveHint: true`, which lets the host ask the user first. |
+
+### Resources (the user or the app decides)
+
+| Feature | Why it is a resource |
+| --- | --- |
+| `note://{id}` (template, list and read) | A rep wants to attach a specific account's note to the chat on purpose, before asking anything. That is context the person chooses, not a call the model makes, so a read-only resource fits. Each note has a fixed address and no side effects. |
+| `notifications/resources/list_changed` | Not a primitive of its own. It belongs to resources: it tells a listening client that the resource list changed, so it can show the new or removed note. |
+
+### Prompts (the user decides)
+
+| Feature | Why it is a prompt |
+| --- | --- |
+| `summarize_notes` (optional `tag`) | A manager runs the same weekly summary again and again. A prompt turns that into one pick from a menu with a fixed shape (highlights, follow-ups, orders) instead of retyping it. It changes nothing itself; it asks the model to use the read tools and resources. |
+
+### Why `get_note` and the `note://{id}` resource both exist
+
+They read the same note through the same `getNote` function in `src/notes/store.ts`, so there is one source of truth. They are not duplicates, because a different party is in control. The resource is for the person who wants to attach a note. The tool is for the model, which in many clients cannot read a resource by itself in the middle of a task (resources are chosen by the user or the app, not the model). Dropping either one would take that path away from someone.
+
+### What should move, or be added
+
+1. **`summarize_notes` should become a skill in step 10.** A weekly sales review is a procedure, and the model should reach for it whenever someone asks "how did this week go?", without the user having to find a menu. Keep the prompt for now, because this step asks for one, and move the procedure into the step 10 skill.
+2. **Send `notifications/resources/updated` when an attached note is deleted. (Done.)** A delete used to send only `list_changed`, so a client that subscribed to that note's URI was not told the note itself was gone. Now `delete_note` also calls `handler.notify.resourceUpdated("note://<id>")`. Notes can't be edited, so a delete is the only change to one note. Checking it with curl found a second gap: the server must declare `resources: { subscribe: true }`, or it silently drops a client's `resourceSubscriptions`. That capability is now set in `src/server.ts`, and a test checks it. To watch it, open the listen stream with `"notifications":{"resourcesListChanged":true,"resourceSubscriptions":["note://<id>"]}` and then delete that note: the stream prints `list_changed` and then `resources/updated` with the note's URI.
+3. **`resources/list` stops at the newest 50 notes.** The SDK gives a template's list callback no cursor, so the list can't page. That is fine at this size, and older notes are still readable by URI and through `list_notes`. If a rep ends up with hundreds of notes, a better design is a few fixed resources such as "this week's notes" instead of one long list.
+4. **Nothing should move from tool to resource or back.** The writes must stay tools. The two read tools stay, for the reason above.
+
 ## Reflection
 
 - What I learned:

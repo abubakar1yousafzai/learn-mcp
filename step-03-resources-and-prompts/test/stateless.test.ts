@@ -280,11 +280,33 @@ describe("list-changed notification", () => {
     expect(notify).toHaveBeenCalledTimes(2);
   });
 
+  // Without subscribe: true the server silently drops resourceSubscriptions,
+  // so no client would ever receive resources/updated.
+  it("declares resource subscriptions and list changes", async () => {
+    const message = await rpc("server/discover");
+    expect(message.error, JSON.stringify(message.error)).toBeUndefined();
+    expect(message.result.capabilities.resources).toMatchObject({ subscribe: true, listChanged: true });
+  });
+
+  it("publishes resources/updated for the deleted note's URI only", async () => {
+    const updated = vi.spyOn(handler.notify, "resourceUpdated");
+
+    const created = await call(1, "create_note", { title: "Attached", body: "Watch me." });
+    expect(updated).not.toHaveBeenCalled();
+
+    const id = created.structuredContent.id;
+    await call(2, "delete_note", { id });
+    expect(updated).toHaveBeenCalledTimes(1);
+    expect(updated).toHaveBeenCalledWith(`note://${id}`);
+  });
+
   it("stays quiet when nothing changed", async () => {
-    const notify = vi.spyOn(handler.notify, "resourcesChanged");
+    const changed = vi.spyOn(handler.notify, "resourcesChanged");
+    const updated = vi.spyOn(handler.notify, "resourceUpdated");
     await call(1, "delete_note", { id: "note_1234567890123abcdef12" });
     await call(2, "create_note", { body: "missing title" });
-    expect(notify).not.toHaveBeenCalled();
+    expect(changed).not.toHaveBeenCalled();
+    expect(updated).not.toHaveBeenCalled();
   });
 });
 

@@ -13,7 +13,15 @@ import { createServer } from "./server";
 //
 // It lives in its own file (not index.ts) so tests can import it and check
 // that creating or deleting a note calls notify.
+//
+// onNoteDeleted publishes notifications/resources/updated for one URI. It
+// reaches only listen streams that asked for that URI in
+// resourceSubscriptions, on this same isolate.
 export const handler = createMcpHandler(
-  () => createServer({ onNotesChanged: () => handler.notify.resourcesChanged() }),
+  () =>
+    createServer({
+      onNotesChanged: () => handler.notify.resourcesChanged(),
+      onNoteDeleted: (uri) => handler.notify.resourceUpdated(uri),
+    }),
   { route: "/mcp" },
 );
