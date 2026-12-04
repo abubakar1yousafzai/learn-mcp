@@ -21,6 +21,22 @@ export function checkSecret(secret: string | undefined): string {
   return secret;
 }
 
+// SSO_IDP_ORIGINS is a comma-separated list in wrangler.jsonc. Each entry
+// must be a bare https origin; anything else is a config mistake, so we stop.
+export function parseOrigins(list: string | undefined): string[] {
+  return (list ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== "")
+    .map((entry) => {
+      const url = new URL(entry);
+      if (url.protocol !== "https:" || url.origin !== entry) {
+        throw new Error(`SSO_IDP_ORIGINS entries must be https origins like https://acme.okta.com, not ${entry}`);
+      }
+      return url.origin;
+    });
+}
+
 let instance: Auth | undefined;
 
 // The Worker's Better Auth instance, built on the first request and reused.
@@ -33,6 +49,7 @@ export function getAuth(): Auth {
     database: env.AUTH_DB,
     baseURL: env.BETTER_AUTH_URL,
     secret: checkSecret(env.BETTER_AUTH_SECRET),
+    ssoIdpOrigins: parseOrigins(env.SSO_IDP_ORIGINS),
   });
   return instance;
 }

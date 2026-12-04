@@ -16,6 +16,8 @@ export default defineConfig({
           // .dev.vars, and run the same on any machine or in CI.
           BETTER_AUTH_SECRET: "test-only-secret-0123456789abcdef0123456789abcdef",
           BETTER_AUTH_URL: "http://localhost:8787",
+        // One made-up IdP the tests may register (never contacted).
+        SSO_IDP_ORIGINS: "https://idp.example.com",
         },
       },
     })),

@@ -44,7 +44,10 @@
   // http://localhost:8787 for local dev. BETTER_AUTH_SECRET is a secret, set
   // with `wrangler secret put`, never here.
   "vars": {
-    "BETTER_AUTH_URL": "https://learn-mcp-step-04.fde-bootcamp.workers.dev"
+    "BETTER_AUTH_URL": "https://learn-mcp-step-04.fde-bootcamp.workers.dev",
+    // Company identity providers Stockroom has approved for SSO, as a
+    // comma-separated list of https origins. Empty: no company SSO yet.
+    "SSO_IDP_ORIGINS": ""
   },
   "observability": {
     "enabled": true

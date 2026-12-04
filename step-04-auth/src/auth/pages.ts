@@ -104,7 +104,14 @@ function signInPage(): Response {
   <input id="password" type="password" autocomplete="current-password" minlength="8" required>
   <button id="submit" type="submit">Sign in</button>
 </form>
-<p class="muted"><a href="#" id="toggle">New here? Create an account</a></p>`,
+<p class="muted"><a href="#" id="toggle">New here? Create an account</a></p>
+<hr>
+<form id="sso-form">
+  <label for="sso-email">Sign in with your company (SSO)</label>
+  <input id="sso-email" type="email" autocomplete="email" placeholder="you@yourcompany.com" required>
+  <button type="submit">Continue with your company</button>
+</form>
+<p class="muted">Works if your company's admin has set up single sign-on for its email domain.</p>`,
     `
   let signingUp = false;
   document.getElementById("toggle").addEventListener("click", (e) => {
@@ -124,6 +131,21 @@ function signInPage(): Response {
       : await post("/api/auth/sign-in/email", { email, password, oauth_query: oauthQuery });
     if (!go(result) && result.ok) errorBox.textContent = "Signed in. You can close this tab.";
   });
+  // SSO: Better Auth finds the company's identity provider from the email's
+  // domain and returns its sign-in URL. oauth_query travels with it, so
+  // after the company sign-in Better Auth carries on with this same
+  // connection (company choice, consent, back to Claude or ChatGPT).
+  document.getElementById("sso-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    go(await post("/api/auth/sign-in/sso", {
+      email: document.getElementById("sso-email").value,
+      callbackURL: "/sign-in",
+      errorCallbackURL: "/sign-in",
+      oauth_query: oauthQuery,
+    }));
+  });
+  const ssoError = new URLSearchParams(location.search).get("error");
+  if (ssoError) errorBox.textContent = "Company sign-in failed: " + ssoError;
 `,
   );
 }

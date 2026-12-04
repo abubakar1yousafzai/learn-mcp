@@ -14,4 +14,5 @@ export const auth = createAuth({
   database: new DatabaseSync(":memory:"),
   baseURL: "http://localhost:8787",
   secret: "cli-only-placeholder-secret-not-used-at-runtime",
+  ssoIdpOrigins: [],
 });

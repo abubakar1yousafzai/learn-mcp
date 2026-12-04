@@ -12,7 +12,7 @@ const REDIRECT_URI = "http://127.0.0.1:33418/callback";
 export type TestUser = { token: string; userId: string; orgId: string; email: string };
 
 // A tiny cookie jar, standing in for the browser.
-class Browser {
+export class Browser {
   private cookies = new Map<string, string>();
 
   async fetch(path: string, init: RequestInit = {}): Promise<Response> {

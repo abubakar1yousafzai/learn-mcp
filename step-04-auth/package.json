@@ -8,11 +8,12 @@
     "deploy": "wrangler deploy",
     "test": "vitest run",
     "typecheck": "wrangler types && tsc && tsc -p test",
-    "auth:generate": "auth generate --config auth.config.ts --output migrations/0001_better_auth.sql --yes"
+    "auth:generate": "auth generate --config auth.config.ts --output schema/better-auth.sql --yes"
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.29",
     "@better-auth/mcp": "1.7.29",
+    "@better-auth/sso": "1.7.29",
     "@modelcontextprotocol/server": "2.4.0",
     "agents": "0.34.1",
     "better-auth": "1.7.29",

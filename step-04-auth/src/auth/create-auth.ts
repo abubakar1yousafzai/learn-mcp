@@ -1,6 +1,8 @@
 import { cimd } from "@better-auth/cimd";
 import { mcp } from "@better-auth/mcp";
+import { sso } from "@better-auth/sso";
 import { type BetterAuthOptions, betterAuth } from "better-auth";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { jwt, organization } from "better-auth/plugins";
 import { fetchClientMetadataResource } from "./cimd-fetch";
 
@@ -17,7 +19,46 @@ export type AuthConfig = {
   baseURL: string;
   // Signs sessions, cookies and the OAuth query passed between pages.
   secret: string;
+  // Origins of company identity providers Stockroom has approved for SSO,
+  // e.g. https://login.microsoftonline.com or https://acme.okta.com. Better
+  // Auth fetches an IdP's discovery document only from a trusted origin, so
+  // a company admin can't point our server at an arbitrary URL. Empty means
+  // no company can register an IdP yet.
+  ssoIdpOrigins: string[];
 };
+
+// Every URL in an IdP registration that our server will contact or send
+// people to. Each must be on an approved origin.
+const IDP_URL_FIELDS = {
+  oidcConfig: ["discoveryEndpoint", "authorizationEndpoint", "tokenEndpoint", "userInfoEndpoint", "jwksEndpoint"],
+  samlConfig: ["entryPoint"],
+} as const;
+
+function idpUrlsIn(body: Record<string, unknown>): string[] {
+  const urls: string[] = [];
+  for (const [section, fields] of Object.entries(IDP_URL_FIELDS)) {
+    const config = body[section];
+    if (typeof config !== "object" || config === null) continue;
+    for (const field of fields) {
+      const value = (config as Record<string, unknown>)[field];
+      if (typeof value === "string") urls.push(value);
+    }
+  }
+  return urls;
+}
+
+function originOf(url: string): string | undefined {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return undefined;
+  }
+}
+
+// SSO sign-ins arrive at these Better Auth paths (OIDC callback, SAML ACS).
+function isSsoSignIn(path: string | undefined): boolean {
+  return path?.startsWith("/sso/callback") === true || path?.startsWith("/sso/saml2/sp/acs") === true;
+}
 
 // Builds the one Better Auth instance this Worker uses. It is both:
 // - the OAuth authorization server Claude and ChatGPT sign users in with, and
@@ -71,12 +112,48 @@ export function createAuth(config: AuthConfig) {
     // OAuth flow (/oauth2/token), never from a session cookie.
     disabledPaths: ["/token"],
 
+    // Origins allowed besides our own: only the approved company IdPs (for
+    // SSO discovery and their SAML posts). Never filled from a provider row
+    // or a request, so it is the operator's decision, not a tenant's.
+    trustedOrigins: config.ssoIdpOrigins,
+
+    hooks: {
+      // A company's IdP must belong to a company. The SSO plugin then checks
+      // the caller is an admin of that company (403 otherwise). Without this
+      // rule any signed-in user could register an IdP owned by nobody.
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/sso/register" && ctx.path !== "/sso/update-provider") return;
+        const body = (ctx.body ?? {}) as Record<string, unknown>;
+        if (ctx.path === "/sso/register" && (typeof body.organizationId !== "string" || body.organizationId === "")) {
+          throw new APIError("BAD_REQUEST", {
+            message: "An identity provider must be linked to your company: pass organizationId (you must be its admin).",
+          });
+        }
+        // The plugin checks trustedOrigins only when it fetches a discovery
+        // document. With skipDiscovery a registration could name any token
+        // or JWKS endpoint, which our Worker would then call. So every
+        // endpoint must be on an origin Stockroom approved.
+        for (const url of idpUrlsIn(body)) {
+          const origin = originOf(url);
+          if (!origin || !config.ssoIdpOrigins.includes(origin)) {
+            throw new APIError("BAD_REQUEST", {
+              message: `${origin ?? url} is not an approved identity provider. Ask Stockroom to approve it first.`,
+            });
+          }
+        }
+      }),
+    },
+
     databaseHooks: {
       user: {
         create: {
           // Every user belongs to a company. On first sign-up we create a
-          // personal one and make them its admin (creatorRole below).
-          after: async (user) => {
+          // personal one and make them its admin (creatorRole below). Staff
+          // signing in through their company's SSO for the first time are
+          // the exception: the SSO plugin adds them to that company as
+          // members, so they get no personal company.
+          after: async (user, ctx) => {
+            if (isSsoSignIn(ctx?.path)) return;
             await auth.api.createOrganization({
               body: {
                 name: `${user.name || user.email}'s company`,
@@ -174,6 +251,37 @@ export function createAuth(config: AuthConfig) {
         // Apply the rules the 2026-07-28 MCP spec adds on top of the CIMD
         // draft (client_name and redirect_uris are required).
         metadataProfile: "mcp-2026-07-28",
+      }),
+
+      // Sign in with your company (SSO). A company admin registers their
+      // company's OIDC or SAML identity provider (Okta, Entra ID, Google
+      // Workspace...) for their email domain; their staff then type their
+      // work email on /sign-in and are sent to that IdP to sign in.
+      //
+      // SSO only proves who the person is. What they may do is still ours:
+      // they join the company as "member", the role lives in our member
+      // table and is read on every /mcp call, and the access token is still
+      // ours, issued by mcp() for /mcp. The IdP's own tokens never reach the
+      // MCP server.
+      sso({
+        organizationProvisioning: {
+          // Never "admin", and no getRole mapping IdP groups to admin: that
+          // would let whoever controls an IdP group manage this company and
+          // its identity provider. An existing admin promotes people.
+          defaultRole: "member",
+        },
+        // A company proves it owns the email domain with a DNS TXT record
+        // before its IdP can sign anyone in. Without this, an admin could
+        // register an IdP for someone else's domain (say gmail.com) and
+        // capture their staff's sign-ins.
+        domainVerification: { enabled: true },
+        // Only a company admin may register (enforced by the hook above and
+        // the plugin's own admin check); a few IdPs per admin is plenty.
+        providersLimit: 3,
+        // SAML: answers must match a request we sent (the default), and
+        // unsolicited IdP-initiated logins stay off (the default), since an
+        // attacker could use one to sign a victim into the attacker's account.
+        saml: { enableInResponseToValidation: true, allowIdpInitiated: false },
       }),
     ],
   });
