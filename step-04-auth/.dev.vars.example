@@ -1,2 +1,10 @@
-# Local secrets for `wrangler dev` go in .dev.vars (never committed).
-# This step needs none yet. Later steps add placeholders here.
+# Local values for `wrangler dev` and the tests. Copy this file to .dev.vars
+# (never committed) and fill it in.
+#
+# Signs Better Auth's sessions, cookies and OAuth state. Make a fresh random
+# value, for example with: npx auth secret
+# In production it is set with: npx wrangler secret put BETTER_AUTH_SECRET
+BETTER_AUTH_SECRET=replace-with-a-long-random-value
+
+# Overrides the deployed URL in wrangler.jsonc while you run locally.
+BETTER_AUTH_URL=http://localhost:8787

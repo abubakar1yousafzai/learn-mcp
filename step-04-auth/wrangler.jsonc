@@ -5,6 +5,15 @@
   // The day this step was created. No nodejs_compat flag: Node.js
   // compatibility is on by default for dates from 2026-08-04.
   "compatibility_date": "2026-12-03",
+  // Some packages import Zod as "zod/v4" (the MCP client, via agents) and
+  // others as "zod" (Better Auth). Bundled side by side, the two entry points
+  // initialise in the wrong order and the Worker fails at startup with
+  // "ZodLazy is not a constructor". Pointing both at the one "zod" entry
+  // gives the bundle a single Zod, initialised once. Zod 4's "zod" and
+  // "zod/v4" are the same API, so nothing changes for the code.
+  "alias": {
+    "zod/v4": "zod"
+  },
   // Where the notes live. This step has its own namespace, never step 03's,
   // so step 03 keeps working while it is graded. Created with
   //   npx wrangler kv namespace create learn-mcp-step-04-notes
@@ -30,6 +39,13 @@
       "migrations_dir": "migrations"
     }
   ],
+  // This Worker's public origin. Better Auth builds its issuer, endpoint and
+  // MCP resource URLs from it. .dev.vars overrides it with
+  // http://localhost:8787 for local dev. BETTER_AUTH_SECRET is a secret, set
+  // with `wrangler secret put`, never here.
+  "vars": {
+    "BETTER_AUTH_URL": "https://learn-mcp-step-04.fde-bootcamp.workers.dev"
+  },
   "observability": {
     "enabled": true
   }
