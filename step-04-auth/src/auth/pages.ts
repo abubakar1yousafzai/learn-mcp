@@ -47,18 +47,22 @@ const HELPERS = `
 `;
 
 function page(title: string, body: string, script: string): Response {
+  // A fresh random nonce per response. The CSP below lets only the <style>
+  // and <script> carrying it run, so even if some text ever slipped into the
+  // page as markup, an injected script would be blocked.
+  const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
   const html = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title} · Stockroom</title>
-<style>${STYLE}</style>
+<style nonce="${nonce}">${STYLE}</style>
 </head>
 <body>
 ${body}
 <p id="error" class="error" role="alert"></p>
-<script>${HELPERS}${script}</script>
+<script nonce="${nonce}">${HELPERS}${script}</script>
 </body>
 </html>`;
   return new Response(html, {
@@ -68,7 +72,17 @@ ${body}
       "cache-control": "no-store",
       // Can't be framed, so another site can't trick a click on "Allow".
       "x-frame-options": "DENY",
-      "content-security-policy": "frame-ancestors 'none'",
+      // Nothing loads except our own nonce'd style and script; fetch() may
+      // only call this Worker; no <base> tricks; and no site may frame us.
+      "content-security-policy": [
+        "default-src 'none'",
+        `script-src 'nonce-${nonce}'`,
+        `style-src 'nonce-${nonce}'`,
+        "connect-src 'self'",
+        "form-action 'self'",
+        "base-uri 'none'",
+        "frame-ancestors 'none'",
+      ].join("; "),
       "referrer-policy": "no-referrer",
     },
   });
@@ -152,16 +166,31 @@ function consentPage(): Response {
     "Allow access",
     `<h1>Allow access?</h1>
 <p><strong id="client"></strong> wants to use your Stockroom notes for the company you chose, as you.</p>
+<p id="unverified" class="error" hidden>This app registered itself and its name can't be checked. Only allow it if you started this connection yourself.</p>
+<p class="muted">After you allow it, you go back to <strong id="return-to"></strong>. If you don't recognise that site, choose Deny.</p>
 <p class="muted">It asks for: <code id="scope"></code></p>
 <button id="allow">Allow</button> <button id="deny">Deny</button>`,
     `
   const params = new URLSearchParams(location.search);
   // Show the host of the client_id (for CIMD clients, e.g. chatgpt.com), so
   // the person sees who is really asking.
-  const clientId = params.get("client_id") || "An app";
-  let who = clientId;
-  try { who = new URL(clientId).host; } catch {}
+  // A CIMD client's ID is an https URL on its own domain (chatgpt.com,
+  // claude.ai), so its host is a name the person can trust. A client that
+  // registered itself through DCR has a random ID and a name it chose, so we
+  // say so instead of showing either.
+  const clientId = params.get("client_id") || "";
+  let who = "An app";
+  let verified = false;
+  try {
+    const url = new URL(clientId);
+    if (url.protocol === "https:") { who = url.host; verified = true; }
+  } catch {}
   document.getElementById("client").textContent = who;
+  document.getElementById("unverified").hidden = verified;
+  // Where the authorization code will be sent: the real destination.
+  let returnTo = "an unknown address";
+  try { returnTo = new URL(params.get("redirect_uri") || "").host || returnTo; } catch {}
+  document.getElementById("return-to").textContent = returnTo;
   document.getElementById("scope").textContent = params.get("scope") || "";
   document.getElementById("allow").addEventListener("click", async () => {
     go(await post("/api/auth/oauth2/consent", { accept: true, oauth_query: oauthQuery }));

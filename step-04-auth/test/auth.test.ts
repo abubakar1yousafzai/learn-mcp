@@ -1,6 +1,7 @@
 import type { ServerContext } from "@modelcontextprotocol/server";
 import { exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { checkSecret } from "../src/auth/auth";
 import { type Caller, callerOf, callerSchema } from "../src/auth/caller";
 import { handler } from "../src/handler";
 import { BASE, MCP_URL, removeFromCompany, setRole, signUpAndGetToken } from "./auth-helpers";
@@ -122,5 +123,14 @@ describe("who is calling, inside the MCP server", () => {
 
     const withoutCaller = {} as unknown as ServerContext;
     expect(() => callerOf(withoutCaller)).toThrow(/No verified caller/);
+  });
+});
+
+describe("secret handling", () => {
+  it("refuses to start Better Auth without a long enough BETTER_AUTH_SECRET", () => {
+    expect(() => checkSecret(undefined)).toThrow(/BETTER_AUTH_SECRET is missing/);
+    expect(() => checkSecret("")).toThrow(/BETTER_AUTH_SECRET is missing/);
+    expect(() => checkSecret("too-short-secret")).toThrow(/shorter than 32/);
+    expect(checkSecret("x".repeat(32))).toBe("x".repeat(32));
   });
 });

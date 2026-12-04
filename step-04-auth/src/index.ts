@@ -63,7 +63,8 @@ export default {
       return getAuth().handler(request);
     }
 
-    const page = request.method === "GET" ? authPage(pathname) : undefined;
+    // GET and HEAD only: these pages are read, never posted to.
+    const page = request.method === "GET" || request.method === "HEAD" ? authPage(pathname) : undefined;
     if (page) return page;
 
     if (pathname === "/mcp") {
