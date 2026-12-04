@@ -16,6 +16,20 @@
       "id": "a36a2e4a9f81484292baf5b063c0e894"
     }
   ],
+  // Better Auth's database: users, sessions, companies, members and OAuth
+  // clients and tokens. Auth data only; notes stay in KV. Created with
+  //   npx wrangler d1 create learn-mcp-step-04-auth
+  // Its tables come from Better Auth's CLI once the plugins are chosen, as
+  // migration files in ./migrations, applied with
+  //   npx wrangler d1 migrations apply AUTH_DB --local   (and --remote)
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-04-auth",
+      "database_id": "91534879-3abc-4174-aa24-945300fe42b0",
+      "migrations_dir": "migrations"
+    }
+  ],
   "observability": {
     "enabled": true
   }
