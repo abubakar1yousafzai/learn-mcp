@@ -1,6 +1,14 @@
 import { env, exports } from "cloudflare:workers";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { handler } from "../src/handler";
+import { MCP_URL, signUpAndGetToken, type TestUser } from "./auth-helpers";
+
+// Every /mcp call now needs an access token. One signed-in user, created
+// through the real OAuth flow, makes the calls in this file.
+let user: TestUser;
+beforeAll(async () => {
+  user = await signUpAndGetToken();
+});
 
 const PROTOCOL_VERSION = "2026-07-28";
 
@@ -15,9 +23,12 @@ const META = {
 
 // Asks for the tool list, the same way a client does before the model picks a tool.
 async function listTools(): Promise<Response> {
-  return exports.default.fetch("http://example.com/mcp", {
+  return exports.default.fetch(MCP_URL, {
     method: "POST",
     headers: {
+      authorization: `Bearer ${user.token}`,
+      // A real client always sends Host; the MCP handler checks it on localhost.
+      host: "localhost:8787",
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
       "mcp-protocol-version": PROTOCOL_VERSION,
@@ -28,9 +39,12 @@ async function listTools(): Promise<Response> {
 }
 
 async function callTool(id: number, name: string, args: Record<string, unknown>): Promise<Response> {
-  return exports.default.fetch("http://example.com/mcp", {
+  return exports.default.fetch(MCP_URL, {
     method: "POST",
     headers: {
+      authorization: `Bearer ${user.token}`,
+      // A real client always sends Host; the MCP handler checks it on localhost.
+      host: "localhost:8787",
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
       "mcp-protocol-version": PROTOCOL_VERSION,
@@ -81,9 +95,12 @@ async function call(id: number, name: string, args: Record<string, unknown>): Pr
 // Since 2026-07-28 a request that names one thing (a tool, a resource URI)
 // repeats that name in the Mcp-Name header, so pass it for resources/read.
 async function rpc(method: string, params: Record<string, unknown> = {}, name?: string): Promise<any> { // any: see readMessage
-  const response = await exports.default.fetch("http://example.com/mcp", {
+  const response = await exports.default.fetch(MCP_URL, {
     method: "POST",
     headers: {
+      authorization: `Bearer ${user.token}`,
+      // A real client always sends Host; the MCP handler checks it on localhost.
+      host: "localhost:8787",
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
       "mcp-protocol-version": PROTOCOL_VERSION,
