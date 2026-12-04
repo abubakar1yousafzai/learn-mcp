@@ -21,7 +21,7 @@ export type Caller = z.infer<typeof callerSchema>;
 
 // Better Auth stores a member's role as text, and allows several roles
 // separated by commas. Its built-in "owner" role counts as admin here.
-function toRole(stored: string): Caller["role"] {
+export function toRole(stored: string): Caller["role"] {
   const roles = stored.split(",").map((role) => role.trim());
   return roles.includes("admin") || roles.includes("owner") ? "admin" : "member";
 }

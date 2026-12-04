@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { z } from "zod";
+import type { Caller } from "../auth/caller";
 
 // Every read and write goes to the NOTES KV namespace, never to a variable in
 // this file. Cloudflare runs many copies of the Worker at once and can stop
@@ -31,8 +32,19 @@ export type Note = z.infer<typeof noteSchema>;
 export const noteSummarySchema = noteSchema.omit({ body: true });
 export type NoteSummary = z.infer<typeof noteSummarySchema>;
 
-const KEY_PREFIX = "note:";
-const keyFor = (id: string) => `${KEY_PREFIX}${id}`;
+// Whose notes. From step 4 every note belongs to one user in one company,
+// and both IDs come from the verified caller (src/auth/caller.ts), never from
+// tool input. Passing it to every function below means no store call can
+// forget which user it is working for.
+export type NoteOwner = Pick<Caller, "orgId" | "userId">;
+
+// Every key starts with the company, then the user:
+//   org:<orgId>:user:<userId>:note:<noteId>
+// Listing uses this prefix, so one user's list can never include another
+// user's keys, and a note ID on its own (note_...) only ever finds a note
+// under the caller's own prefix.
+const prefixFor = (owner: NoteOwner) => `org:${owner.orgId}:user:${owner.userId}:note:`;
+const keyFor = (owner: NoteOwner, id: string) => `${prefixFor(owner)}${id}`;
 
 // KV lists keys in alphabetical order. Counting down from a far-future
 // number makes newer notes sort first, so list_notes shows recent notes
@@ -44,35 +56,35 @@ function newNoteId(now: Date): string {
   return `note_${countdown}${random}`;
 }
 
-export async function createNote(input: Pick<Note, "title" | "body" | "category">): Promise<Note> {
+export async function createNote(owner: NoteOwner, input: Pick<Note, "title" | "body" | "category">): Promise<Note> {
   const now = new Date();
   const note: Note = { id: newNoteId(now), ...input, createdAt: now.toISOString() };
   const summary: NoteSummary = { id: note.id, title: note.title, category: note.category, createdAt: note.createdAt };
   // The summary rides along as KV metadata, so listing needs no extra reads.
-  await env.NOTES.put(keyFor(note.id), JSON.stringify(note), { metadata: summary });
+  await env.NOTES.put(keyFor(owner, note.id), JSON.stringify(note), { metadata: summary });
   return note;
 }
 
-export async function getNote(id: string): Promise<Note | null> {
-  const raw = await env.NOTES.get(keyFor(id), "json");
+export async function getNote(owner: NoteOwner, id: string): Promise<Note | null> {
+  const raw = await env.NOTES.get(keyFor(owner, id), "json");
   return raw === null ? null : noteSchema.parse(raw);
 }
 
 // Returns false if there was nothing to delete, so the tool can say so.
-export async function deleteNote(id: string): Promise<boolean> {
-  const key = keyFor(id);
+export async function deleteNote(owner: NoteOwner, id: string): Promise<boolean> {
+  const key = keyFor(owner, id);
   if ((await env.NOTES.get(key)) === null) return false;
   await env.NOTES.delete(key);
   return true;
 }
 
-export async function listNotes(options: {
+export async function listNotes(owner: NoteOwner, options: {
   limit: number;
   cursor?: string;
   category?: z.infer<typeof categorySchema>;
 }): Promise<{ notes: NoteSummary[]; nextCursor: string | null }> {
   const page = await env.NOTES.list<NoteSummary>({
-    prefix: KEY_PREFIX,
+    prefix: prefixFor(owner),
     limit: options.limit,
     cursor: options.cursor,
   });

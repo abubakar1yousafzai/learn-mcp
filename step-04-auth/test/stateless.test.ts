@@ -116,7 +116,13 @@ describe("tool contract", () => {
   it("advertises a title, an output schema and the right annotations for every tool", async () => {
     const message = await readMessage(await listTools());
     const tools = Object.fromEntries(message.result.tools.map((t: any) => [t.name, t]));
-    expect(Object.keys(tools).sort()).toEqual(["create_note", "delete_note", "get_note", "list_notes"]);
+    expect(Object.keys(tools).sort()).toEqual([
+      "create_note",
+      "delete_note",
+      "get_note",
+      "list_company_members",
+      "list_notes",
+    ]);
 
     for (const tool of Object.values<any>(tools)) {
       expect(tool.title).toBeTruthy();
@@ -125,6 +131,7 @@ describe("tool contract", () => {
     // Read tools: safe to run without asking.
     expect(tools.list_notes.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
     expect(tools.get_note.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+    expect(tools.list_company_members.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
     // Writes: create adds data, delete removes it for good.
     expect(tools.create_note.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
     expect(tools.delete_note.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });

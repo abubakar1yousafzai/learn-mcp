@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import { callerOf } from "../auth/caller";
 import { z } from "zod";
 import { categorySchema, listNotes, noteSummarySchema } from "../notes/store";
 import { storageError } from "./errors";
@@ -36,7 +37,7 @@ export function registerListNotes(server: McpServer): void {
     {
       title: "List notes",
       description:
-        "List the sales notes saved so far, newest first, with each note's ID, title, category and creation time " +
+        "List the signed-in user's own sales notes, newest first, with each note's ID, title, category and creation time " +
         "(not the full text). Use this when the user wants to see, browse or count their notes, or when you need " +
         "a note's ID and do not have it. To read one note in full, use get_note with its ID.",
       inputSchema,
@@ -48,10 +49,11 @@ export function registerListNotes(server: McpServer): void {
         openWorldHint: false,
       },
     },
-    async ({ category, limit, cursor }) => {
+    async ({ category, limit, cursor }, ctx) => {
+      const caller = callerOf(ctx);
       let result;
       try {
-        result = await listNotes({ category, limit, cursor });
+        result = await listNotes(caller, { category, limit, cursor });
       } catch (error) {
         // KV rejects a cursor that is made up, mistyped or too old. That is
         // the likeliest cause when one was passed, and starting over fixes it.

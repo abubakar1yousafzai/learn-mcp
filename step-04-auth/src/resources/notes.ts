@@ -5,6 +5,7 @@ import {
   ResourceTemplate,
   type McpServer,
 } from "@modelcontextprotocol/server";
+import { callerOf } from "../auth/caller";
 import { getNote, listNotes, noteIdSchema, type Note } from "../notes/store";
 
 // Every note is also a resource at note://<id>. A tool is something the
@@ -32,10 +33,13 @@ export function registerNoteResources(server: McpServer): void {
     new ResourceTemplate("note://{id}", {
       // Lists the newest notes as concrete resources, so a client can show
       // them in its attach menu without knowing any IDs.
-      list: async () => {
+      // Only the caller's own notes: the SDK hands this callback the request
+      // context, so it knows who is asking.
+      list: async (ctx) => {
+        const caller = callerOf(ctx);
         let page;
         try {
-          page = await listNotes({ limit: LIST_LIMIT });
+          page = await listNotes(caller, { limit: LIST_LIMIT });
         } catch (error) {
           throw storeUnavailable("resources/list", error);
         }
@@ -49,18 +53,11 @@ export function registerNoteResources(server: McpServer): void {
           })),
         };
       },
-      // Suggests matching IDs while someone types a note:// URI by hand.
-      complete: {
-        id: async (value) => {
-          try {
-            const page = await listNotes({ limit: LIST_LIMIT });
-            return page.notes.map((note) => note.id).filter((id) => id.startsWith(value));
-          } catch {
-            // Suggestions are a nice-to-have: no list is better than an error.
-            return [];
-          }
-        },
-      },
+      // No ID completion from step 4. The SDK calls completion callbacks
+      // without the request context, so they can't know whose notes to
+      // suggest, and suggesting from everyone's notes would leak other
+      // users' note IDs. resources/list above already offers the caller's
+      // own notes to attach.
     }),
     {
       title: "Sales note",
@@ -70,7 +67,8 @@ export function registerNoteResources(server: McpServer): void {
       // keep one. ttlMs 0: a note can be deleted at any moment.
       cacheHint: { cacheScope: "private", ttlMs: 0 },
     },
-    async (uri, variables) => {
+    async (uri, variables, ctx) => {
+      const caller = callerOf(ctx);
       // A template variable can be a list in RFC 6570; ours is always one value.
       const raw = Array.isArray(variables.id) ? variables.id[0] : variables.id;
       const parsed = noteIdSchema.safeParse(raw);
@@ -80,7 +78,7 @@ export function registerNoteResources(server: McpServer): void {
 
       let note;
       try {
-        note = await getNote(parsed.data);
+        note = await getNote(caller, parsed.data);
       } catch (error) {
         throw storeUnavailable("resources/read", error);
       }

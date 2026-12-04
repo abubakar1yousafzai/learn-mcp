@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import { callerOf } from "../auth/caller";
 import { z } from "zod";
 import { getNote, noteIdSchema, noteSchema } from "../notes/store";
 import { storageError, toolError } from "./errors";
@@ -23,16 +24,17 @@ export function registerGetNote(server: McpServer): void {
         openWorldHint: false,
       },
     },
-    async ({ id }) => {
+    async ({ id }, ctx) => {
+      const caller = callerOf(ctx);
       let note;
       try {
-        note = await getNote(id);
+        note = await getNote(caller, id);
       } catch (error) {
         return storageError("get_note", error);
       }
       if (!note) {
         // A recoverable error: it tells the model what to try next.
-        return toolError(`No note has the ID ${id}. It may have been deleted. Call list_notes to see the IDs that exist.`);
+        return toolError(`You have no note with the ID ${id}. It may have been deleted, or belong to someone else. Call list_notes to see your note IDs.`);
       }
       return {
         content: [{ type: "text", text: `${note.title} [${note.category}], created ${note.createdAt}\n\n${note.body}` }],

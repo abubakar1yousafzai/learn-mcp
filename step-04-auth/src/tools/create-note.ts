@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import { callerOf } from "../auth/caller";
 import { z } from "zod";
 import { categorySchema, createNote, noteSchema } from "../notes/store";
 import { storageError } from "./errors";
@@ -28,7 +29,7 @@ export function registerCreateNote(server: McpServer, onNotesChanged: () => void
     {
       title: "Create a note",
       description:
-        "Save a new sales note and return it with its new ID. Use this only when the user asks to write down, " +
+        "Save a new sales note for the signed-in user and return it with its new ID. Use this only when the user asks to write down, " +
         "save or remember something as a note. Each call adds another note, so do not call it again to retry " +
         "or to change a note that already exists.",
       inputSchema,
@@ -41,10 +42,12 @@ export function registerCreateNote(server: McpServer, onNotesChanged: () => void
         openWorldHint: false,
       },
     },
-    async ({ title, body, category }) => {
+    async ({ title, body, category }, ctx) => {
+      // Whose note this is comes from the verified token, never from the arguments.
+      const caller = callerOf(ctx);
       let note;
       try {
-        note = await createNote({ title, body, category });
+        note = await createNote(caller, { title, body, category });
       } catch (error) {
         // The write may or may not have landed, and a blind retry could save
         // the note twice, so the model checks first.

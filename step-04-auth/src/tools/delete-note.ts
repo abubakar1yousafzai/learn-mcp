@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import { callerOf } from "../auth/caller";
 import { z } from "zod";
 import { deleteNote, noteIdSchema } from "../notes/store";
 import { noteUri } from "../resources/notes";
@@ -31,17 +32,18 @@ export function registerDeleteNote(server: McpServer, hooks: ServerHooks): void 
         openWorldHint: false,
       },
     },
-    async ({ id }) => {
+    async ({ id }, ctx) => {
+      const caller = callerOf(ctx);
       let existed;
       try {
-        existed = await deleteNote(id);
+        existed = await deleteNote(caller, id);
       } catch (error) {
         // Deleting is idempotent, so a plain retry is safe.
         return storageError("delete_note", error);
       }
       if (!existed) {
         return toolError(
-          `No note has the ID ${id}, so nothing was deleted. It may already be gone. ` +
+          `You have no note with the ID ${id}, so nothing was deleted. It may already be gone, or belong to someone else. ` +
             "Call list_notes to see the IDs that exist.",
         );
       }

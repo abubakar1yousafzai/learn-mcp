@@ -4,6 +4,7 @@ import { registerNoteResources } from "./resources/notes";
 import { registerCreateNote } from "./tools/create-note";
 import { registerDeleteNote } from "./tools/delete-note";
 import { registerGetNote } from "./tools/get-note";
+import { registerListCompanyMembers } from "./tools/list-company-members";
 import { registerListNotes } from "./tools/list-notes";
 
 // What the server needs from the handler that hosts it. Passed in (rather
@@ -39,6 +40,7 @@ export function createServer(hooks: ServerHooks): McpServer {
   registerGetNote(server);
   registerCreateNote(server, hooks.onNotesChanged);
   registerDeleteNote(server, hooks);
+  registerListCompanyMembers(server);
 
   registerNoteResources(server);
   registerSummarizeNotes(server);
