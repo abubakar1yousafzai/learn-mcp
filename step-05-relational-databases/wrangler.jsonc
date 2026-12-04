@@ -1,0 +1,53 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "learn-mcp-step-05",
+  "main": "src/index.ts",
+  // The day this step was created. No nodejs_compat flag: Node.js
+  // compatibility is on by default for dates from 2026-08-04.
+  "compatibility_date": "2026-12-04",
+  // Some packages import Zod as "zod/v4" (the MCP client, via agents) and
+  // others as "zod" (Better Auth). Bundled side by side, the two entry points
+  // initialise in the wrong order and the Worker fails at startup with
+  // "ZodLazy is not a constructor". Pointing both at the one "zod" entry
+  // gives the bundle a single Zod, initialised once. Zod 4's "zod" and
+  // "zod/v4" are the same API, so nothing changes for the code.
+  "alias": {
+    "zod/v4": "zod"
+  },
+  // Secrets the Worker needs, set with `wrangler secret put <NAME>` in
+  // production and in .dev.vars locally. Never written here. Listing them
+  // gives them types (`wrangler types`) and a warning when one is missing.
+  //   BETTER_AUTH_SECRET: signs Better Auth's sessions and OAuth state.
+  //   DATABASE_URL: the Neon connection string for this step's branch
+  //   (business data). Step 06 swaps it for a Hyperdrive binding.
+  "secrets": {
+    "required": ["BETTER_AUTH_SECRET", "DATABASE_URL"]
+  },
+  // Better Auth's database: users, sessions, companies, members and OAuth
+  // clients and tokens. Auth data only; business data is in Neon. Created with
+  //   npx wrangler d1 create learn-mcp-step-05-auth
+  // Its tables come from Better Auth's CLI once the plugins are chosen, as
+  // migration files in ./migrations, applied with
+  //   npx wrangler d1 migrations apply AUTH_DB --local   (and --remote)
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-05-auth",
+      "database_id": "12ed6217-debb-4ecc-a0f0-11ba14fd7977",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // This Worker's public origin. Better Auth builds its issuer, endpoint and
+  // MCP resource URLs from it. .dev.vars overrides it with
+  // http://localhost:8787 for local dev. BETTER_AUTH_SECRET is a secret, set
+  // with `wrangler secret put`, never here.
+  "vars": {
+    "BETTER_AUTH_URL": "https://learn-mcp-step-05.fde-bootcamp.workers.dev",
+    // Company identity providers Stockroom has approved for SSO, as a
+    // comma-separated list of https origins. Empty: no company SSO yet.
+    "SSO_IDP_ORIGINS": ""
+  },
+  "observability": {
+    "enabled": true
+  }
+}
