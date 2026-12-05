@@ -1,6 +1,6 @@
 # Step 05 notes
 
-**Live `/mcp` URL:** not deployed yet (added at deploy time).
+**Live `/mcp` URL:** https://learn-mcp-step-05.fde-bootcamp.workers.dev/mcp
 
 ## From a flat spreadsheet to 3NF
 
@@ -179,3 +179,9 @@ erDiagram
         numeric unit_price "price at sale, kept on purpose"
     }
 ```
+
+## Reflection
+
+- **What I learned:** I learned how to connect a database (Neon Postgres) to a Cloudflare Worker with the pg driver, and how to change it with numbered migrations that run once, in order.
+- **What was hard and how I got past it:** I had no local Postgres for the tests, so each test run makes its own Neon branch through the Neon API and deletes it afterwards. The first deploy also failed because a new Worker can't take secrets before it exists, so I deployed with wrangler deploy --secrets-file.
+- **What I will learn next on my own:** Production data tools on Neon: Hyperdrive and row-level security (step 6).
