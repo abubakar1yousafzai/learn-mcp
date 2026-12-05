@@ -2,7 +2,7 @@ import { exports } from "cloudflare:workers";
 import { Client } from "pg";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { seedCompany } from "../db/seed";
-import { withDb } from "../src/db/client";
+import { withOwnerDb } from "./owner-db";
 import { MCP_URL, signUpAndGetToken, type TestUser } from "./auth-helpers";
 
 // The three sales tools, called through the real /mcp endpoint, against the
@@ -46,7 +46,9 @@ let empty: TestUser;
 beforeAll(async () => {
   seeded = await signUpAndGetToken("Sam Seeded");
   empty = await signUpAndGetToken("Eve Empty");
-  await withDb((db) => seedCompany(db, seeded.orgId));
+  // Seeding writes categories, customers and products, which only the owner
+  // may do (the connector can only add orders).
+  await withOwnerDb((db) => seedCompany(db, seeded.orgId));
 });
 
 // The sample data's total, the same in the 1NF and 3NF tables.

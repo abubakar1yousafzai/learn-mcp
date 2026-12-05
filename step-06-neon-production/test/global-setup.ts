@@ -8,17 +8,21 @@ import { readMigrationFiles } from "../db/read-migrations.ts";
 //
 // The tests need a real Postgres, because a mock can't catch a wrong SQL
 // statement. So every run makes its own Neon branch, applies the migrations
-// to it with the same runner `npm run db:migrate` uses, hands its connection
-// string to the Worker under test, and deletes it at the end. The tests never
-// touch your step-06 or dev branch.
+// to it as the owner with the same runner `npm run db:migrate` uses, gives
+// the connector role stockroom_app a random password there, hands the Worker
+// a HYPERDRIVE binding that connects as stockroom_app, and deletes the branch
+// at the end. The tests never touch your step-06 or step-06-dev branch.
 //
 // The branch is made from your project's default branch, which must stay
 // empty, so every run also proves the migrations work on a fresh database.
 
 declare module "vitest" {
   export interface ProvidedContext {
-    // The run's branch, as the Worker's DATABASE_URL.
-    testDatabaseUrl: string;
+    // The run's branch as stockroom_app: the Worker's HYPERDRIVE binding.
+    testConnectorUrl: string;
+    // The run's branch as the owner: only test code uses it (seeding, and
+    // checks the connector isn't allowed to make).
+    testOwnerUrl: string;
     // The migration files the setup applied, in order.
     migrationNames: string[];
   }
@@ -70,6 +74,7 @@ export default async function setup(project: TestProject): Promise<() => Promise
     endpoints: [{ type: "read_write" }],
   });
   const branchId = created.branch.id;
+  const connectorPassword = Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString("base64url");
   const teardown = async () => {
     await neon("DELETE", `/branches/${branchId}`);
   };
@@ -103,11 +108,24 @@ export default async function setup(project: TestProject): Promise<() => Promise
         );
       }
       await migrate(client, files);
+      // Migration 0005 made the role with no password (the file is public).
+      // A fresh random one per run, never written anywhere. Base64url keeps
+      // it safe inside the SQL literal and the URL. ALTER ROLE takes no
+      // parameters, hence the literal.
+      await client.query(`alter role stockroom_app with password '${connectorPassword}'`);
     } finally {
       await client.end();
     }
 
-    project.provide("testDatabaseUrl", connectionUri);
+    const connectorUrl = new URL(connectionUri);
+    connectorUrl.username = "stockroom_app";
+    connectorUrl.password = connectorPassword;
+
+    // Wrangler insists on a local string for every Hyperdrive binding when it
+    // reads wrangler.jsonc for the tests; vitest.config.ts passes the same one.
+    process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE = connectorUrl.toString();
+    project.provide("testConnectorUrl", connectorUrl.toString());
+    project.provide("testOwnerUrl", connectionUri);
     project.provide("migrationNames", files.map((file) => file.name));
   } catch (error) {
     await teardown();

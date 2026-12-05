@@ -3,20 +3,31 @@ import { Client } from "pg";
 
 // The only place the Worker opens a connection to Neon.
 //
+// Through Hyperdrive, as the connector role stockroom_app (no BYPASSRLS, no
+// schema changes). The Worker holds no connection string or password of its
+// own: the HYPERDRIVE binding hands it a short-lived local one that leads to
+// Hyperdrive's pool, which keeps warm connections to the step-06 branch.
+//
 // One Client per call, closed before the call returns. A Worker can't keep a
 // database socket open between requests (each request gets its own I/O), and
-// nothing may live in memory between requests anyway, so there is no global
-// pool here. Step 06 puts Hyperdrive in front of Neon, which keeps warm
-// connections for us; then only the connection string below changes.
+// nothing may live in memory between requests anyway. That is cheap now:
+// "connecting" reaches Hyperdrive next to the Worker, not Neon across the
+// internet, so there is no TLS and login round trip to Neon per call.
+//
+// Where the binding leads:
+//   deployed   Hyperdrive config learn-mcp-step-06-db (query caching off),
+//              then the step-06 branch
+//   npm run dev  CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE in
+//              .env: the step-06-dev branch, straight from your machine
+//   npm test   the branch made for the run (vitest.config.ts)
+// All three connect as stockroom_app, so local runs obey the same grants.
 //
 // Usage, inside a tool:
 //   const rows = await withDb(async (db) => (await db.query("select ...", [orgId])).rows);
 export async function withDb<T>(work: (db: Client) => Promise<T>): Promise<T> {
-  // A secret: `wrangler secret put DATABASE_URL` in production, .dev.vars
-  // locally, and a branch made for the run in the tests.
-  const connectionString = env.DATABASE_URL;
+  const connectionString = env.HYPERDRIVE?.connectionString;
   if (!connectionString) {
-    throw new Error("DATABASE_URL is not set. Add it to .dev.vars locally, or with `wrangler secret put DATABASE_URL`.");
+    throw new Error("The HYPERDRIVE binding is missing. Check the hyperdrive entry in wrangler.jsonc.");
   }
 
   const client = new Client({ connectionString });

@@ -18,11 +18,29 @@
   // production and in .dev.vars locally. Never written here. Listing them
   // gives them types (`wrangler types`) and a warning when one is missing.
   //   BETTER_AUTH_SECRET: signs Better Auth's sessions and OAuth state.
-  //   DATABASE_URL: the Neon connection string for this step's branch
-  //   (business data). This step swaps it for a Hyperdrive binding.
+  // No database secret: the Worker reaches Neon through Hyperdrive (below).
   "secrets": {
-    "required": ["BETTER_AUTH_SECRET", "DATABASE_URL"]
+    "required": ["BETTER_AUTH_SECRET"]
   },
+  // Business data: Neon's step-06 branch (production), through Hyperdrive,
+  // as the connector role stockroom_app. Created with
+  //   npx wrangler hyperdrive create learn-mcp-step-06-db --caching-disabled
+  //     --connection-string="<stockroom_app's DIRECT string for step-06>"
+  // Direct, not the -pooler host: Hyperdrive is the pool.
+  // Query caching is OFF (--caching-disabled): Hyperdrive keys a cached
+  // answer on the SQL text and its parameters, not on app.tenant_id, so a
+  // query that leans on row-level security would look the same for two
+  // companies and could be served to the wrong one. Writes also never purge
+  // the cache, so a new order would be missing for up to a minute.
+  // The id below is not a secret; the password lives only in Hyperdrive.
+  // Locally, `npm run dev` uses CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE
+  // from .env (git-ignored) instead: step-06-dev, as stockroom_app.
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "3a510c1c947d4d29a72e5da266b583b4"
+    }
+  ],
   // Better Auth's database: users, sessions, companies, members and OAuth
   // clients and tokens. Auth data only; business data is in Neon. Created with
   //   npx wrangler d1 create learn-mcp-step-06-auth

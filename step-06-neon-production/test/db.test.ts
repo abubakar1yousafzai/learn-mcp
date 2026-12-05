@@ -2,15 +2,23 @@ import type { ClientBase } from "pg";
 import { describe, expect, inject, it, vi } from "vitest";
 import { migrate, type MigrationFile } from "../db/migrate";
 import { withDb } from "../src/db/client";
+import { withOwnerDb } from "./owner-db";
 
 // These run against the real Neon branch made for this run (see
 // test/global-setup.ts), from inside the Workers runtime, with the same pg
 // driver the server uses. No mocks: a wrong SQL statement fails here.
+// withDb is the Worker's own path (HYPERDRIVE, as stockroom_app); withOwnerDb
+// is the owner, for what the connector may not do.
 
 describe("the Worker reaches Neon", () => {
   it("connects with pg and runs a query", async () => {
     const row = await withDb(async (db) => (await db.query("select current_database() as name, 1 + 1 as two")).rows[0]);
     expect(row).toEqual({ name: "neondb", two: 2 });
+  });
+
+  it("connects as the connector role, never the owner", async () => {
+    const row = await withDb(async (db) => (await db.query("select current_user as role")).rows[0]);
+    expect(row).toEqual({ role: "stockroom_app" });
   });
 
   it("gives every client an error listener, so a dropped connection can't crash the request", async () => {
@@ -33,7 +41,8 @@ describe("the Worker reaches Neon", () => {
 
 describe("migrations on the run's fresh branch", () => {
   it("recorded every file in db/migrations, in order", async () => {
-    const names = await withDb(async (db) =>
+    // schema_migrations is the owner's: the connector can't read it.
+    const names = await withOwnerDb(async (db) =>
       (await db.query<{ name: string }>("select name from schema_migrations order by name")).rows.map((r) => r.name),
     );
     expect(names).toEqual(inject("migrationNames"));
@@ -42,10 +51,11 @@ describe("migrations on the run's fresh branch", () => {
 
 // The runner's rules, checked in a scratch schema of their own, so they never
 // disturb the real tables. search_path makes the runner's schema_migrations
-// and the test files' tables land in that schema.
+// and the test files' tables land in that schema. Migrations run as the
+// owner, so these do too.
 async function inScratchSchema<T>(work: (db: ClientBase) => Promise<T>): Promise<T> {
   const schema = `migrate_test_${crypto.randomUUID().replaceAll("-", "")}`;
-  return withDb(async (db) => {
+  return withOwnerDb(async (db) => {
     await db.query(`create schema ${schema}`);
     try {
       await db.query(`set search_path to ${schema}`);

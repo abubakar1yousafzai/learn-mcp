@@ -9,8 +9,7 @@ BETTER_AUTH_SECRET=replace-with-a-long-random-value
 # Overrides the deployed URL in wrangler.jsonc while you run locally.
 BETTER_AUTH_URL=http://localhost:8787
 
-# Your Neon DEV branch (never step-06 here): Neon console, your project,
-# Connect, pick the dev branch, role neondb_owner, connection pooling OFF.
-# `npm run dev` and `npm run db:migrate` use it. In production it is set with:
-# npx wrangler secret put DATABASE_URL  (the step-06 branch's string)
-DATABASE_URL=postgresql://neondb_owner:password@ep-example-123456.region.aws.neon.tech/neondb?sslmode=require
+# No database string here. Everything in this file becomes a binding of the
+# Worker, and the Worker reaches Neon only through its HYPERDRIVE binding.
+# The local Hyperdrive string goes in .env, the owner strings in
+# .env.migrate: see .env.example.

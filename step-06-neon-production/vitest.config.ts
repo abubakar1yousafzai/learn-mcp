@@ -20,9 +20,16 @@ export default defineConfig({
           BETTER_AUTH_URL: "http://localhost:8787",
           // One made-up IdP the tests may register (never contacted).
           SSO_IDP_ORIGINS: "https://idp.example.com",
-          // The Neon branch made for this run, already migrated. Never your
-          // step-06 or dev branch.
-          DATABASE_URL: inject("testDatabaseUrl"),
+          // The run's branch as the owner, for test code only (seeding, and
+          // checking what the connector can't do). The Worker's own code
+          // never reads it.
+          TEST_OWNER_DATABASE_URL: inject("testOwnerUrl"),
+        },
+        // The Worker's HYPERDRIVE binding leads to the Neon branch made for
+        // this run, as stockroom_app, exactly as production connects. Never
+        // your step-06 or step-06-dev branch.
+        hyperdrives: {
+          HYPERDRIVE: inject("testConnectorUrl"),
         },
       },
     })),
