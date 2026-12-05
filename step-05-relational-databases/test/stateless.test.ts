@@ -57,22 +57,42 @@ describe("tool contract", () => {
     const message = await rpc("tools/list");
     const tools = Object.fromEntries(message.result.tools.map((t: any) => [t.name, t]));
     // The notes tools are gone: business data now lives in Neon.
-    expect(Object.keys(tools).sort()).toEqual(["list_company_members"]);
+    expect(Object.keys(tools).sort()).toEqual([
+      "answer_business_question",
+      "compare_designs",
+      "describe_schema",
+      "list_company_members",
+    ]);
 
+    // Every tool only reads: safe to run without asking.
     for (const tool of Object.values<any>(tools)) {
       expect(tool.title).toBeTruthy();
       expect(tool.outputSchema).toBeTruthy();
+      expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
     }
-    expect(tools.list_company_members.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+    // No tool takes SQL, or a company or user: the company comes from the token.
+    for (const tool of Object.values<any>(tools)) {
+      const fields = Object.keys(tool.inputSchema.properties ?? {});
+      for (const banned of ["sql", "query", "org_id", "orgId", "company", "user_id", "userId"]) {
+        expect(fields, tool.name).not.toContain(banned);
+      }
+    }
   });
 
-  it("returns structured content and a short text summary", async () => {
-    const message = await rpc("tools/call", { name: "list_company_members", arguments: {} }, "list_company_members");
-    const result = message.result;
-    expect(result.isError).not.toBe(true);
-    expect(result.structuredContent).toBeTypeOf("object");
-    expect(result.content[0].type).toBe("text");
-    expect(result.content[0].text.length).toBeGreaterThan(0);
+  it("returns structured content and a short text summary from every tool", async () => {
+    const calls: [string, Record<string, unknown>][] = [
+      ["list_company_members", {}],
+      ["describe_schema", {}],
+      ["answer_business_question", { question: "monthly_revenue" }],
+      ["compare_designs", { question: "customer_count" }],
+    ];
+    for (const [name, args] of calls) {
+      const result = (await rpc("tools/call", { name, arguments: args }, name)).result;
+      expect(result.isError, name).not.toBe(true);
+      expect(result.structuredContent).toBeTypeOf("object");
+      expect(result.content[0].type).toBe("text");
+      expect(result.content[0].text.length).toBeGreaterThan(0);
+    }
   });
 
   it("no longer offers the note resources or the summarize_notes prompt", async () => {

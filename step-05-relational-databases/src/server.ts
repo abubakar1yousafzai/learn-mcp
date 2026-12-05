@@ -1,4 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
+import { registerAnswerBusinessQuestion } from "./tools/answer-business-question";
+import { registerCompareDesigns } from "./tools/compare-designs";
+import { registerDescribeSchema } from "./tools/describe-schema";
 import { registerListCompanyMembers } from "./tools/list-company-members";
 
 // Builds a brand-new MCP server. createMcpHandler calls this once per request,
@@ -11,6 +14,12 @@ export function createServer(): McpServer {
     version: "1.0.0",
   });
 
+  // Sales data in Neon: read-only, fixed SQL, scoped to the caller's company.
+  registerDescribeSchema(server);
+  registerAnswerBusinessQuestion(server);
+  registerCompareDesigns(server);
+
+  // Company admin.
   registerListCompanyMembers(server);
 
   return server;
