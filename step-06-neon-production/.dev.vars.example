@@ -1,0 +1,16 @@
+# Local values for `wrangler dev` and the tests. Copy this file to .dev.vars
+# (never committed) and fill it in.
+#
+# Signs Better Auth's sessions, cookies and OAuth state. Make a fresh random
+# value, for example with: npx auth secret
+# In production it is set with: npx wrangler secret put BETTER_AUTH_SECRET
+BETTER_AUTH_SECRET=replace-with-a-long-random-value
+
+# Overrides the deployed URL in wrangler.jsonc while you run locally.
+BETTER_AUTH_URL=http://localhost:8787
+
+# Your Neon DEV branch (never step-06 here): Neon console, your project,
+# Connect, pick the dev branch, role neondb_owner, connection pooling OFF.
+# `npm run dev` and `npm run db:migrate` use it. In production it is set with:
+# npx wrangler secret put DATABASE_URL  (the step-06 branch's string)
+DATABASE_URL=postgresql://neondb_owner:password@ep-example-123456.region.aws.neon.tech/neondb?sslmode=require
