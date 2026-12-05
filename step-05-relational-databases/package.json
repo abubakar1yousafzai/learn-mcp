@@ -9,6 +9,7 @@
     "test": "vitest run",
     "typecheck": "wrangler types && tsc && tsc -p test",
     "db:migrate": "node --env-file-if-exists=.dev.vars scripts/migrate.ts",
+    "db:seed": "node --env-file-if-exists=.dev.vars scripts/seed-my-company.ts",
     "auth:generate": "auth generate --config auth.config.ts --output schema/better-auth.sql --yes"
   },
   "dependencies": {
