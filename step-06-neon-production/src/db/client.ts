@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { Client } from "pg";
+import { errorForLog } from "./log-error";
 
 // The only place the Worker opens a connection to Neon.
 //
@@ -22,10 +23,20 @@ import { Client } from "pg";
 //   npm test   the branch made for the run (vitest.config.ts)
 // All three connect as stockroom_app, so local runs obey the same grants.
 //
-// Usage, inside a tool:
-//   const rows = await withDb(async (db) => (await db.query("select ...", [orgId])).rows);
+// Tools never call withDb: they call forTenant (src/db/tenant.ts), which
+// wraps it in a transaction with the company set. Only src/db/ imports this
+// file (test/architecture.test.ts checks).
+
+// Where the connection string comes from. A function on an object, so one
+// test (the query check in test/data-matrix.test.ts) can point the tools at a
+// role that bypasses row-level security, to prove every query also filters
+// by company on its own. Nothing else changes it.
+export const connection = {
+  url: (): string | undefined => env.HYPERDRIVE?.connectionString,
+};
+
 export async function withDb<T>(work: (db: Client) => Promise<T>): Promise<T> {
-  const connectionString = env.HYPERDRIVE?.connectionString;
+  const connectionString = connection.url();
   if (!connectionString) {
     throw new Error("The HYPERDRIVE binding is missing. Check the hyperdrive entry in wrangler.jsonc.");
   }
@@ -38,7 +49,7 @@ export async function withDb<T>(work: (db: Client) => Promise<T>): Promise<T> {
   // whole request. With one, we log it and the query that was waiting
   // rejects normally, so the tool can return a clear, recoverable error.
   client.on("error", (error) => {
-    console.error(JSON.stringify({ event: "db_connection_error", error: String(error) }));
+    console.error(JSON.stringify({ event: "db_connection_error", error: errorForLog(error) }));
   });
 
   try {
@@ -48,7 +59,7 @@ export async function withDb<T>(work: (db: Client) => Promise<T>): Promise<T> {
     // Always close, even when the query failed, so no socket is left open.
     // A failure to close is logged, never allowed to hide the real result.
     await client.end().catch((error: unknown) => {
-      console.error(JSON.stringify({ event: "db_close_error", error: String(error) }));
+      console.error(JSON.stringify({ event: "db_close_error", error: errorForLog(error) }));
     });
   }
 }

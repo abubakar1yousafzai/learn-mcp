@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { callerOf } from "../auth/caller";
-import { withDb } from "../db/client";
+import { forTenant } from "../db/tenant";
 import {
   decodeCursor,
   encodeCursor,
@@ -104,7 +104,7 @@ export function registerListOrders(server: McpServer): void {
         // The company always comes from the token, never from the arguments
         // or the cursor. One row more than the page, to learn if there is more.
         const params = [orgId, filters.from, filters.to, filters.customer_id, filters.product_id, after?.date ?? null, after?.id ?? null, limit + 1];
-        rows = (await withDb((db) => db.query<OrderRow>(LIST_ORDERS_SQL, params))).rows;
+        rows = (await forTenant(ctx, (db) => db.query<OrderRow>(LIST_ORDERS_SQL, params))).rows;
       } catch (error) {
         return storageError("list_orders", error);
       }

@@ -1,0 +1,39 @@
+/// <reference types="vite/client" />
+import { describe, expect, it } from "vitest";
+
+// One rule of this server's shape, checked on the source itself: only
+// src/db/ may import the connection (src/db/client.ts). Every tool reaches
+// Neon through forTenant (src/db/tenant.ts), so no tool can run a query
+// outside a transaction with the company set. The data matrix catches such a
+// query by its effect (it sees no rows); this catches it by its import,
+// before anything runs.
+
+// The source files as text, bundled in at build time (Vite's import.meta.glob).
+const sources = import.meta.glob<string>("../src/**/*.ts", { query: "?raw", import: "default", eager: true });
+
+// A value import of the connection or the driver. `import type` is fine: a
+// type can't open a connection.
+const CONNECTION_IMPORT = /^import\s+(?!type\s)[^;]*from\s+["'](?:pg|[^"']*db\/client)["']/m;
+
+describe("architecture", () => {
+  it("found the source files", () => {
+    expect(Object.keys(sources).length).toBeGreaterThan(10);
+  });
+
+  it("only src/db/ imports the database connection", () => {
+    const offenders = Object.entries(sources)
+      .filter(([path]) => !path.startsWith("../src/db/"))
+      .filter(([, text]) => CONNECTION_IMPORT.test(text))
+      .map(([path]) => path);
+    expect(offenders).toEqual([]);
+  });
+
+  it("every tool that touches Neon goes through forTenant", () => {
+    const tools = Object.entries(sources).filter(([path]) => path.startsWith("../src/tools/"));
+    for (const [path, text] of tools) {
+      if (/registerTool\(/.test(text) && /db\.query\(|\(db\)/.test(text)) {
+        expect(text, path).toMatch(/from\s+["']\.\.\/db\/tenant["']/);
+      }
+    }
+  });
+});

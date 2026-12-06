@@ -42,5 +42,7 @@ export default defineConfig({
     // compute can take a few seconds to wake, which can pass vitest's 5 s
     // default on a slow machine.
     testTimeout: 30_000,
+    // beforeAll hooks sign up users and seed companies over the network.
+    hookTimeout: 60_000,
   },
 });

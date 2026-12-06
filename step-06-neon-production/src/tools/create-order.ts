@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { callerOf } from "../auth/caller";
-import { withDb } from "../db/client";
+import { forTenant } from "../db/tenant";
 import { createOrder, OrderRefused, type CreatedOrder } from "../sales/create-order";
 import { storageError, toolError } from "./errors";
 import { day, rowId } from "./inputs";
@@ -92,7 +92,7 @@ export function registerCreateOrder(server: McpServer): void {
 
       let created: CreatedOrder;
       try {
-        created = await withDb((db) => createOrder(db, orgId, { customer_id, order_date: order_date ?? todayUtc(), items }));
+        created = await forTenant(ctx, (db) => createOrder(db, orgId, { customer_id, order_date: order_date ?? todayUtc(), items }));
       } catch (error) {
         if (error instanceof OrderRefused) return toolError(error.message);
         // The order may or may not have been saved (a connection that drops

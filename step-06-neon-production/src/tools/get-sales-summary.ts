@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { callerOf } from "../auth/caller";
-import { withDb } from "../db/client";
+import { forTenant } from "../db/tenant";
 import { GROUP_BY, GROUP_SQL, TOTALS_SQL, type SummaryRow, type Totals } from "../sales/summary";
 import { storageError, toolError } from "./errors";
 import { count, dateRangeError, day } from "./inputs";
@@ -77,7 +77,7 @@ export function registerGetSalesSummary(server: McpServer): void {
       let totals: Totals;
       try {
         // Both queries on one connection, one after the other.
-        [rows, totals] = await withDb(async (db) => {
+        [rows, totals] = await forTenant(ctx, async (db) => {
           const groups = await db.query<SummaryRow>(GROUP_SQL[group_by], [...scope, limit]);
           const sums = await db.query<Totals>(TOTALS_SQL[group_by], scope);
           return [groups.rows, sums.rows[0] ?? { orders: 0, units: 0, revenue: 0, groups: 0 }] as const;

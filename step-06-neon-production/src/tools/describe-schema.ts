@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { callerOf } from "../auth/caller";
-import { withDb } from "../db/client";
+import { forTenant } from "../db/tenant";
 import { storageError } from "./errors";
 
 // The sales tables, in the order a reader should meet them, with one line
@@ -119,7 +119,7 @@ export function registerDescribeSchema(server: McpServer): void {
 
       let tables: Table[];
       try {
-        tables = await withDb(async (db) => {
+        tables = await forTenant(ctx, async (db) => {
           const columns = (await db.query<ColumnRow>(COLUMNS_SQL, [names])).rows;
           const constraints = (await db.query<ConstraintRow>(CONSTRAINTS_SQL, [names])).rows;
           const counts = new Map((await db.query<{ table_name: string; n: number }>(COUNTS_SQL, [orgId])).rows.map((r) => [r.table_name, r.n]));

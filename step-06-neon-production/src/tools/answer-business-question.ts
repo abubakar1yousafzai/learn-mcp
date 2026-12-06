@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { callerOf } from "../auth/caller";
-import { withDb } from "../db/client";
+import { forTenant } from "../db/tenant";
 import { QUESTION_NAMES, QUESTIONS } from "../sales/questions";
 import { storageError, toolError } from "./errors";
 import { count, dateRangeError, day } from "./inputs";
@@ -56,7 +56,7 @@ export function registerAnswerBusinessQuestion(server: McpServer): void {
       let rows: Record<string, string | number | null>[];
       let columns: string[];
       try {
-        const result = await withDb((db) => db.query<Record<string, string | number | null>>(sql, params));
+        const result = await forTenant(ctx, (db) => db.query<Record<string, string | number | null>>(sql, params));
         rows = result.rows;
         columns = result.fields.map((field) => field.name);
       } catch (error) {

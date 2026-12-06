@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { errorForLog } from "../db/log-error";
 import { getAuth } from "../auth/auth";
 import { callerOf, toRole } from "../auth/caller";
 import { toolError } from "./errors";
@@ -86,7 +87,7 @@ export function registerListCompanyMembers(server: McpServer): void {
           };
         });
       } catch (error) {
-        console.error(JSON.stringify({ event: "tool_storage_error", tool: "list_company_members", error: String(error) }));
+        console.error(JSON.stringify({ event: "tool_storage_error", tool: "list_company_members", error: errorForLog(error) }));
         return toolError("The member list could not be read just now. Try once more; if it fails again, tell the user.");
       }
 

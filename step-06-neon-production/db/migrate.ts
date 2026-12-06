@@ -12,6 +12,12 @@ import type { ClientBase } from "pg";
 //
 // It runs in Node and in the Workers runtime, so it uses only what both have
 // (Web Crypto for the checksum, a pg client passed in).
+//
+// Row-level security (0006 onward): each file runs in its own transaction,
+// with no company set. Schema changes don't need one. A file that reads or
+// writes business rows sets the company itself, at its top, the way the
+// Worker does: select set_config('app.tenant_id', '<org id>', true);
+// That lasts until the file's COMMIT, so it can't leak into the next file.
 
 export type MigrationFile = { name: string; sql: string };
 export type MigrationResult = { applied: string[]; skipped: string[] };

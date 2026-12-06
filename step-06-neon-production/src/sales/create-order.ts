@@ -2,10 +2,11 @@ import type { ClientBase } from "pg";
 
 // Writes one order and its lines, all or nothing.
 //
-// Everything happens in one transaction: check the customer and products,
-// take the next order number, insert the order, insert its lines. If any step
-// fails, ROLLBACK undoes the steps before it, so there is never an order
-// without its lines, or lines for an order that was refused.
+// It must run inside forTenant (src/db/tenant.ts), which wraps the call in
+// one transaction with the company set: check the customer and products, take
+// the next order number, insert the order, insert its lines. If any step
+// throws, forTenant rolls back the steps before it, so there is never an
+// order without its lines, or lines for an order that was refused.
 //
 // The price is copied, not referenced: each line's unit_price is the
 // product's list_price at this moment (the design from step 5). A later price
@@ -28,25 +29,11 @@ export type CreatedOrder = {
   total: number;
 };
 
-// A request that can't be saved as asked. The message is for the model, and
-// the transaction is rolled back before it reaches the tool.
+// A request that can't be saved as asked. The message is for the model;
+// throwing it rolls the transaction back.
 export class OrderRefused extends Error {}
 
 export async function createOrder(db: ClientBase, orgId: string, order: NewOrder): Promise<CreatedOrder> {
-  await db.query("begin");
-  try {
-    const created = await insertOrder(db, orgId, order);
-    await db.query("commit");
-    return created;
-  } catch (error) {
-    // Best effort: if the connection itself died, there is nothing to undo,
-    // and the original error is the one worth reporting.
-    await db.query("rollback").catch(() => {});
-    throw error;
-  }
-}
-
-async function insertOrder(db: ClientBase, orgId: string, order: NewOrder): Promise<CreatedOrder> {
   // One order number at a time per company. Two orders created at the same
   // moment would otherwise both read the same highest number and one would
   // fail on the unique (org_id, order_no). The lock is released at COMMIT or

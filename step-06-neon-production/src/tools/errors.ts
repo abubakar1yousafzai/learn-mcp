@@ -6,6 +6,8 @@
 // the tool's Zod schema first and returns the schema's message as a tool
 // error, which is why the schemas carry their own clear messages.
 
+import { errorForLog } from "../db/log-error";
+
 type ToolError = {
   isError: true;
   content: [{ type: "text"; text: string }];
@@ -16,13 +18,15 @@ export function toolError(text: string): ToolError {
 }
 
 // For a failure we did not expect (Neon unreachable, a timeout, a dropped
-// connection). The details go to the Worker's logs for us; the model gets a
-// plain message without internals, because tool output is shown to users.
+// connection). What went wrong goes to the Worker's logs for us (without
+// rows); the model gets a plain message without internals, because tool
+// output is shown to users.
 // `retry` says what a safe retry looks like for this tool. For the read
 // tools, running the same call again is always safe; create_order passes its
 // own advice, because a blind retry could record an order twice.
 export function storageError(tool: string, error: unknown, retry = "Try the same call once more."): ToolError {
-  console.error(JSON.stringify({ event: "tool_storage_error", tool, error: String(error) }));
+  // errorForLog keeps the error's code and names, never a row's values.
+  console.error(JSON.stringify({ event: "tool_storage_error", tool, error: errorForLog(error) }));
   return toolError(
     `The sales database could not be reached just now. ${retry} ` +
       "If it fails again, tell the user the sales data service is having trouble.",

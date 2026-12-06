@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import type { ClientBase } from "pg";
 import { z } from "zod";
 import { callerOf } from "../auth/caller";
-import { withDb } from "../db/client";
+import { forTenant } from "../db/tenant";
 import { storageError } from "./errors";
 
 // Runs the same question against the old flat spreadsheet
@@ -232,7 +232,7 @@ export function registerCompareDesigns(server: McpServer): void {
 
       let result: Comparison;
       try {
-        result = await withDb((db) => COMPARISONS[question].run(db, orgId));
+        result = await forTenant(ctx, (db) => COMPARISONS[question].run(db, orgId));
       } catch (error) {
         return storageError("compare_designs", error);
       }

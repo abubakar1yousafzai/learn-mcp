@@ -34,3 +34,48 @@ Hyperdrive can cache the answers to read queries for up to a minute. It decides 
 Row-level security works by changing which rows the same SQL returns, depending on that setting. So a query that leans on row-level security alone, for example `select * from orders order by order_date desc limit 20`, has the same text and parameters for every company. With caching on, company A runs it, the answer is cached, and company B's identical query gets company A's orders from the cache without ever reaching Postgres, where the policy would have stopped it (book lesson 19.9).
 
 Our queries also filter on `org_id = $1`, which makes the parameters differ per company, but a guarantee shouldn't depend on every query remembering that. A second reason: writes never clear the cache, so a new order from `create_order` could be missing from `list_orders` for up to a minute. The config is created with `--caching-disabled`.
+
+## Row-level security
+
+Migration `db/migrations/0006_row_level_security.sql` turns on row-level security on all five business tables (`categories`, `customers`, `products`, `orders`, `order_items`):
+
+- `ENABLE` and `FORCE ROW LEVEL SECURITY` on each table.
+- One policy per table, `tenant_isolation`, for all roles (`TO public`) and all commands, with `USING (org_id = current_setting('app.tenant_id', true))` and the same `WITH CHECK`.
+- With no company set, `current_setting(..., true)` is NULL, so a query sees no rows and may write none. Checked on `step-06-dev` as `stockroom_app`: 0 orders with no company set, 130 with `org_demo` set, 0 again after the commit.
+
+**`forTenant(ctx, fn)`** in `src/db/tenant.ts` is the only way a tool reaches Neon. It opens a transaction, runs `select set_config('app.tenant_id', $1, true)` with the company from the verified token as a parameter, runs the tool's queries, and commits (or rolls back on any error). `true` makes the setting last only for that transaction, which matters because Hyperdrive hands the same connection to someone else afterwards. Every tool still filters `where org_id = $1` too.
+
+**The owner scripts.** FORCE applies the policies to the tables' owner too. So `db/seed.ts` now reads the demo rows with the company set to `org_demo`, then switches the setting to the target company in the same transaction and writes. One `INSERT ... SELECT` can't do both, because one statement sees only one setting. Migration files that touch rows must set the company at their top (noted in `db/migrate.ts`).
+
+One thing I found: on Neon, `neondb_owner` has **BYPASSRLS** (from `neon_superuser`), and BYPASSRLS skips policies even with FORCE. So FORCE doesn't actually bind our owner here. It would bind an owner without BYPASSRLS. The scripts set the company anyway, so they don't depend on it. The Worker's role has no BYPASSRLS, which is what matters.
+
+## Gaps row-level security doesn't cover (lesson 19.10)
+
+| Gap | What closes it | Checked by |
+| --- | --- | --- |
+| "Not found" reveals another company's row | `list_orders` and `create_order` give the same answer for a missing id and another company's id | `test/data-matrix.test.ts`, `test/orders-tools.test.ts`, `test/create-order.test.ts` |
+| A `SECURITY DEFINER` function runs with its owner's rights (and the owner has BYPASSRLS) | None exist; `alter default privileges revoke execute on functions from public` so a new one isn't callable by default | Matrix test: the connector can execute no SECURITY DEFINER function outside `pg_catalog` |
+| A view without `security_invoker`, or a materialized view, reads with its owner's rights | None exist; grants are table by table | Matrix test: the connector can read no such view |
+| `TRUNCATE` ignores row-level security | The connector never had it; 0006 revokes it from the owner too | `test/roles.test.ts` (connector), matrix test (owner) |
+| Rows in logs and errors | `src/db/log-error.ts`: for a Postgres error, only its code and the table, column and constraint names reach the log, never the message or `detail`, which can hold values. Tool errors never repeat database text | `test/log-safety.test.ts` (including a real Postgres error that echoes a value) |
+| A query outside a company transaction | Only `src/db/` may import the connection | `test/architecture.test.ts` |
+
+## The data matrix and the planted bugs (lesson 19.12)
+
+`test/data-matrix.test.ts` seeds two companies, A and B, with the same sample data (so they share every id), and gives B one extra row in every table, all named "B-Only". Acting as A, it checks:
+
+1. **Every table**, as `stockroom_app` with A's company set and no `WHERE`: only A's rows, the exact count. With no company set: nothing at all. Writing a row in B's name: refused by `WITH CHECK`.
+2. **Every tool**: all 10 business questions, all 4 design comparisons, `describe_schema`, `get_sales_summary` three ways, and every page of `list_orders`. There must be no B-Only name in any answer, and A's own counts and totals must be exact. `create_order` with B's customer or product must say "not found", exactly as it does for an id that doesn't exist.
+3. **The query check**: the same tool calls again, but with the Worker connecting as `neondb_owner`, which has BYPASSRLS. The answers must be identical to step 2. With row-level security out of the way, only each query's own `org_id = $1` keeps B's rows out.
+
+I planted three bugs, ran `test/data-matrix.test.ts` and `test/architecture.test.ts` with each one, then removed it:
+
+| Planted bug | What failed | Caught by |
+| --- | --- | --- |
+| 1. The `orders` policy with `WITH CHECK (true)` | "A can't write an order in B's name (WITH CHECK)" (1 of 23 failed) | **The matrix** (table writes) |
+| 2. `get_sales_summary` using `withDb` directly, outside `forTenant` | "counts and totals are exactly A's own" (the summary saw no rows, because no company was set), both architecture tests, and the query check (4 of 23 failed) | **The matrix** (tool totals), and **the architecture test** before anything runs |
+| 3. `list_orders` joining customers without `org_id` (`join customers c on c.customer_id = o.customer_id`) | Only "every query filters by company on its own" (1 of 23 failed). Every matrix test passed | **The query check only** |
+
+Why the matrix can't catch bug 3: under row-level security, B's customers are invisible to A's transaction anyway, so the join only ever finds A's customer, and the answer is right. The bug is still real: the query relies on one guard instead of two, and it would leak the day a policy is wrong, dropped, or the query runs as a role with BYPASSRLS. With the policies bypassed, the join matched both companies' customer with the same id, and the answer changed.
+
+A policy with no `WITH CHECK` at all wouldn't be bug 1: PostgreSQL then checks new rows with the `USING` expression, so it still refuses B's rows. Only an explicit `WITH CHECK (true)` opens writes.
