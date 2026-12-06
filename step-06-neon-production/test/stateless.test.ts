@@ -60,15 +60,23 @@ describe("tool contract", () => {
     expect(Object.keys(tools).sort()).toEqual([
       "answer_business_question",
       "compare_designs",
+      "create_order",
       "describe_schema",
+      "get_sales_summary",
       "list_company_members",
+      "list_orders",
     ]);
 
-    // Every tool only reads: safe to run without asking.
+    // Every tool but create_order only reads: safe to run without asking.
+    // create_order writes, but only adds rows, and twice means two orders.
     for (const tool of Object.values<any>(tools)) {
       expect(tool.title).toBeTruthy();
       expect(tool.outputSchema).toBeTruthy();
-      expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+      if (tool.name === "create_order") {
+        expect(tool.annotations).toEqual({ readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false });
+      } else {
+        expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+      }
     }
     // No tool takes SQL, or a company or user: the company comes from the token.
     for (const tool of Object.values<any>(tools)) {
@@ -85,6 +93,8 @@ describe("tool contract", () => {
       ["describe_schema", {}],
       ["answer_business_question", { question: "monthly_revenue" }],
       ["compare_designs", { question: "customer_count" }],
+      ["list_orders", {}],
+      ["get_sales_summary", { group_by: "month" }],
     ];
     for (const [name, args] of calls) {
       const result = (await rpc("tools/call", { name, arguments: args }, name)).result;

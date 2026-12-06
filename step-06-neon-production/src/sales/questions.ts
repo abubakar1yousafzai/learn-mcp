@@ -11,8 +11,8 @@
 
 // The company's order lines in the date range, with each line's revenue.
 // Every question starts from this, so every question is scoped to the
-// company and the dates the same way.
-const LINES = `
+// company and the dates the same way. get_sales_summary reuses it too.
+export const LINES = `
   with lines as (
     select o.order_id, o.order_no, o.order_date, o.customer_id,
            oi.product_id, oi.quantity, oi.unit_price,

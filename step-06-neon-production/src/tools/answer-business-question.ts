@@ -4,21 +4,7 @@ import { callerOf } from "../auth/caller";
 import { withDb } from "../db/client";
 import { QUESTION_NAMES, QUESTIONS } from "../sales/questions";
 import { storageError, toolError } from "./errors";
-
-// A calendar date. The regex keeps the format exact; the refine catches
-// dates that match it but don't exist, like 2026-02-30. Zod runs the refine
-// even when the regex already failed, so it must not throw on text like
-// "May 2026" (an invalid Date's toISOString() would).
-const isRealDate = (value: string): boolean => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return true; // the regex reports this one
-  const date = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
-};
-const day = (field: string) =>
-  z
-    .string({ error: `${field} must be a date like 2026-05-01.` })
-    .regex(/^\d{4}-\d{2}-\d{2}$/, { error: `${field} must be a date like 2026-05-01.` })
-    .refine(isRealDate, { error: `${field} is not a real calendar date.` });
+import { count, dateRangeError, day } from "./inputs";
 
 const inputSchema = z.object({
   question: z
@@ -26,12 +12,7 @@ const inputSchema = z.object({
     .describe(QUESTION_NAMES.map((name) => `${name}: ${QUESTIONS[name].answers}`).join(". ")),
   from: day("from").optional().describe("First day to include, YYYY-MM-DD. Leave it out to start from the first order."),
   to: day("to").optional().describe("Last day to include, YYYY-MM-DD. Leave it out to go up to the latest order."),
-  limit: z
-    .number({ error: "limit must be a whole number from 1 to 25." })
-    .int({ error: "limit must be a whole number from 1 to 25." })
-    .min(1, { error: "limit must be at least 1." })
-    .max(25, { error: "limit can be at most 25." })
-    .default(10)
+  limit: count("limit", 1, 25, 10)
     .describe("Most rows to return for ranked lists (top products, best customers...). Default 10."),
 });
 
@@ -64,9 +45,8 @@ export function registerAnswerBusinessQuestion(server: McpServer): void {
     },
     async ({ question, from, to, limit }, ctx) => {
       const { orgId } = callerOf(ctx);
-      if (from && to && from > to) {
-        return toolError(`from (${from}) is after to (${to}). Swap them, or leave one out.`);
-      }
+      const rangeError = dateRangeError(from, to);
+      if (rangeError) return toolError(rangeError);
 
       const { title, sql, usesLimit } = QUESTIONS[question];
       // The company always comes from the token, never from the arguments.

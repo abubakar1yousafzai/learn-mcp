@@ -1,0 +1,130 @@
+import type { McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import { callerOf } from "../auth/caller";
+import { withDb } from "../db/client";
+import {
+  decodeCursor,
+  encodeCursor,
+  LIST_ORDERS_SQL,
+  sameFilters,
+  type OrderFilters,
+  type OrderRow,
+} from "../sales/orders";
+import { storageError, toolError } from "./errors";
+import { count, dateRangeError, day, rowId } from "./inputs";
+
+// Pages through the company's orders, newest first. A page is at most 50
+// orders of eight small fields each, so even a full page stays a few
+// kilobytes; for totals over many orders, get_sales_summary is the tool.
+
+const inputSchema = z.object({
+  from: day("from").optional().describe("First order date to include, YYYY-MM-DD. Leave it out to start from the first order."),
+  to: day("to").optional().describe("Last order date to include, YYYY-MM-DD. Leave it out to go up to the latest order."),
+  customer_id: rowId("customer_id")
+    .optional()
+    .describe("Only this customer's orders. Ids come from list_orders or get_sales_summary (group_by customer)."),
+  product_id: rowId("product_id")
+    .optional()
+    .describe("Only orders that include this product. Ids come from get_sales_summary (group_by product)."),
+  limit: count("limit", 1, 50, 20).describe("Orders per page, 1 to 50. Default 20."),
+  cursor: z
+    .string({ error: "cursor must be the next_cursor text from the previous page, unchanged." })
+    .min(1)
+    .max(500, { error: "cursor must be the next_cursor text from the previous page, unchanged." })
+    .optional()
+    .describe("For the next page: next_cursor from the previous page, with the same filters. Leave it out for the first page."),
+});
+
+const orderSchema = z.object({
+  order_id: z.number(),
+  order_no: z.string().describe("The invoice number people use, like SO-10001."),
+  order_date: z.string(),
+  customer_id: z.number(),
+  customer: z.string(),
+  items: z.number().describe("Order lines (different products)."),
+  units: z.number(),
+  total: z.number().describe("Dollars."),
+});
+
+const outputSchema = z.object({
+  orders: z.array(orderSchema),
+  next_cursor: z.string().nullable().describe("Pass this as cursor for the next page; null when this is the last page."),
+});
+
+// One line per order: enough for the model to answer, without repeating
+// every field the structured content already has.
+const line = (o: OrderRow) =>
+  `- ${o.order_no} (order ${o.order_id}) ${o.order_date}, ${o.customer} (customer ${o.customer_id}): ` +
+  `${o.items} line(s), ${o.units} unit(s), $${o.total.toFixed(2)}`;
+
+export function registerListOrders(server: McpServer): void {
+  server.registerTool(
+    "list_orders",
+    {
+      title: "List orders",
+      description:
+        "List the user's company's orders, newest first, one page at a time, optionally filtered by date range, " +
+        "customer or product. Each order has its number, date, customer, number of lines, units and total in dollars. " +
+        "Use it to find or show specific orders. If next_cursor is not null there are more: call again with the same " +
+        "filters and cursor set to next_cursor, only if the user needs more. For totals, rankings or trends use " +
+        "get_sales_summary instead of paging through every order.",
+      inputSchema,
+      outputSchema,
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async ({ from, to, customer_id, product_id, limit, cursor }, ctx) => {
+      const { orgId } = callerOf(ctx);
+      const rangeError = dateRangeError(from, to);
+      if (rangeError) return toolError(rangeError);
+
+      const filters: OrderFilters = {
+        from: from ?? null,
+        to: to ?? null,
+        customer_id: customer_id ?? null,
+        product_id: product_id ?? null,
+      };
+
+      let after: { date: string; id: number } | null = null;
+      if (cursor) {
+        const decoded = decodeCursor(cursor);
+        if (!decoded) {
+          return toolError("cursor is not one this tool made. Pass next_cursor exactly as returned, or leave cursor out to start again.");
+        }
+        if (!sameFilters(decoded.filters, filters)) {
+          return toolError(
+            "This cursor belongs to a list with different filters. Use the same from, to, customer_id and product_id " +
+              "as the call that returned it, or leave cursor out to start a new list.",
+          );
+        }
+        after = decoded.after;
+      }
+
+      let rows: OrderRow[];
+      try {
+        // The company always comes from the token, never from the arguments
+        // or the cursor. One row more than the page, to learn if there is more.
+        const params = [orgId, filters.from, filters.to, filters.customer_id, filters.product_id, after?.date ?? null, after?.id ?? null, limit + 1];
+        rows = (await withDb((db) => db.query<OrderRow>(LIST_ORDERS_SQL, params))).rows;
+      } catch (error) {
+        return storageError("list_orders", error);
+      }
+
+      const page = rows.slice(0, limit);
+      const last = page.at(-1);
+      const next_cursor = rows.length > limit && last ? encodeCursor({ after: { date: last.order_date, id: last.order_id }, filters }) : null;
+
+      const text =
+        page.length === 0
+          ? cursor
+            ? "No more orders: the previous page was the last."
+            : "No orders match. Check the dates and ids, or leave filters out. An unknown customer or product id also gives no orders."
+          : `${page.length} order(s), newest first${next_cursor ? "; more after these (use next_cursor)" : "; that is all of them"}:\n` +
+            page.map(line).join("\n");
+
+      return {
+        content: [{ type: "text", text }],
+        structuredContent: { orders: page, next_cursor },
+      };
+    },
+  );
+}
