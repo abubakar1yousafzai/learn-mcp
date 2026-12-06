@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { Client } from "pg";
+import { type DatabaseBinding, isDatabaseBinding } from "../../db/databases";
 import { errorForLog } from "./log-error";
 
 // The only place the Worker opens a connection to Neon.
@@ -15,7 +16,8 @@ import { errorForLog } from "./log-error";
 // "connecting" reaches Hyperdrive next to the Worker, not Neon across the
 // internet, so there is no TLS and login round trip to Neon per call.
 //
-// Where the binding leads:
+// Where each binding leads (HYPERDRIVE shown; HYPERDRIVE_ENTERPRISE_1 is the
+// same in the enterprise company's own Neon project):
 //   deployed   Hyperdrive config learn-mcp-step-07-db (query caching off),
 //              then the step-07 branch
 //   npm run dev  CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE in
@@ -27,18 +29,24 @@ import { errorForLog } from "./log-error";
 // wraps it in a transaction with the company set. Only src/db/ imports this
 // file (test/architecture.test.ts checks).
 
-// Where the connection string comes from. A function on an object, so one
-// test (the query check in test/data-matrix.test.ts) can point the tools at a
-// role that bypasses row-level security, to prove every query also filters
-// by company on its own. Nothing else changes it.
+// Where the connection string comes from: the Hyperdrive binding of the
+// database asked for (db/databases.ts lists them). A function on an object,
+// so one test (the query check in test/data-matrix.test.ts) can point the
+// tools at a role that bypasses row-level security, to prove every query
+// also filters by company on its own. Nothing else changes it.
 export const connection = {
-  url: (): string | undefined => env.HYPERDRIVE?.connectionString,
+  url: (database: DatabaseBinding): string | undefined => env[database]?.connectionString,
 };
 
-export async function withDb<T>(work: (db: Client) => Promise<T>): Promise<T> {
-  const connectionString = connection.url();
+// Opens one connection to the database whose Hyperdrive binding is named.
+// Only src/db/ calls this; tools go through forTenant, which asks the tenant
+// router which database the company uses.
+export async function withDb<T>(database: DatabaseBinding, work: (db: Client) => Promise<T>): Promise<T> {
+  // The type already says so; this guards a name that came from data.
+  if (!isDatabaseBinding(database)) throw new Error(`${String(database)} is not one of this server's databases.`);
+  const connectionString = connection.url(database);
   if (!connectionString) {
-    throw new Error("The HYPERDRIVE binding is missing. Check the hyperdrive entry in wrangler.jsonc.");
+    throw new Error(`The ${database} binding is missing. Check the hyperdrive entries in wrangler.jsonc.`);
   }
 
   const client = new Client({ connectionString });

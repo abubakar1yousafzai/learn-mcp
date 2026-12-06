@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { callerOf } from "../auth/caller";
+import { tenantOf } from "../tenant/context";
 import { forTenant } from "../db/tenant";
 import {
   decodeCursor,
@@ -73,7 +73,7 @@ export function registerListOrders(server: McpServer): void {
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ from, to, customer_id, product_id, limit, cursor }, ctx) => {
-      const { orgId } = callerOf(ctx);
+      const { orgId } = tenantOf(ctx);
       const rangeError = dateRangeError(from, to);
       if (rangeError) return toolError(rangeError);
 

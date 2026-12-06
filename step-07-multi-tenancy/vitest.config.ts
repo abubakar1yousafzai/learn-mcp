@@ -24,12 +24,15 @@ export default defineConfig({
           // checking what the connector can't do). The Worker's own code
           // never reads it.
           TEST_OWNER_DATABASE_URL: inject("testOwnerUrl"),
+          // The same, for the enterprise project's run branch.
+          TEST_ENTERPRISE_OWNER_DATABASE_URL: inject("testEnterpriseOwnerUrl"),
         },
-        // The Worker's HYPERDRIVE binding leads to the Neon branch made for
-        // this run, as stockroom_app, exactly as production connects. Never
-        // your step-07 or step-07-dev branch.
+        // The Worker's Hyperdrive bindings lead to the Neon branches made for
+        // this run (one per project), as stockroom_app, exactly as production
+        // connects. Never your step-07 or step-07-dev branches.
         hyperdrives: {
           HYPERDRIVE: inject("testConnectorUrl"),
+          HYPERDRIVE_ENTERPRISE_1: inject("testEnterpriseConnectorUrl"),
         },
       },
     })),
@@ -40,8 +43,11 @@ export default defineConfig({
     setupFiles: ["./test/apply-migrations.ts"],
     // The first tests start workerd from cold, and a new Neon branch's
     // compute can take a few seconds to wake, which can pass vitest's 5 s
-    // default on a slow machine.
-    testTimeout: 30_000,
+    // default on a slow machine. 60 s since step 7: every request now also
+    // reads the tenants table, and in tests each connection goes straight
+    // from this machine to Neon with a fresh TLS handshake (deployed, it is
+    // Hyperdrive's warm pool), so tests that make many calls run longer.
+    testTimeout: 60_000,
     // beforeAll hooks sign up users and seed companies over the network.
     hookTimeout: 60_000,
   },

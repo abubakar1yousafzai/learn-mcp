@@ -1,10 +1,15 @@
-// npm run db:seed -- <your company's org id>          the step-07-dev branch
-// npm run db:seed -- <your company's org id> --prod   the step-07 branch
+// npm run db:seed -- <your company's org id>          dev branches
+// npm run db:seed -- <your company's org id> --prod   production
 //
 // Copies the demo company's sales (loaded by migration 0004) into your own
 // company, so your signed-in account has data to ask about. It writes as the
 // owner role, with the connection strings in .env.migrate (see
 // scripts/owner-url.ts).
+//
+// It writes to the company's own database: it reads the company's tenants
+// row in the shared database first (npm run db:tenant sets it), so an
+// enterprise company is seeded in its dedicated database, never in the
+// shared one. Set the tier before you seed.
 //
 // Your company's org id is in the auth database (D1), in the organization
 // table. Sign in once, then:
@@ -13,8 +18,9 @@
 //
 // Safe to run again: rows the company already has are left alone.
 import { Client } from "pg";
+import { isDatabaseBinding, SHARED_DATABASE } from "../db/databases.ts";
 import { seedCompany } from "../db/seed.ts";
-import { ownerUrl } from "./owner-url.ts";
+import { describe, isProd, type OwnerTarget, ownerUrlFor } from "./owner-url.ts";
 
 const args = process.argv.slice(2);
 const orgId = args.find((arg) => !arg.startsWith("--")) ?? "";
@@ -22,23 +28,37 @@ if (orgId === "") {
   console.error("Usage: npm run db:seed -- <org id> [--prod]   (your company's id from the organization table)");
   process.exit(1);
 }
+const prod = isProd(args);
 
-const { connectionString, branch } = ownerUrl(args);
-
-const target = new URL(connectionString);
-console.log(`Seeding company ${orgId} on ${branch}: ${target.hostname}${target.pathname}`);
-
-const client = new Client({ connectionString });
-client.on("error", (error) => console.error(`Connection error: ${error.message}`));
+async function withClient<T>(target: OwnerTarget, work: (client: Client) => Promise<T>): Promise<T> {
+  const client = new Client({ connectionString: target.connectionString });
+  client.on("error", (error) => console.error(`Connection error: ${error.message}`));
+  await client.connect();
+  try {
+    return await work(client);
+  } finally {
+    await client.end();
+  }
+}
 
 try {
-  await client.connect();
-  const copied = await seedCompany(client, orgId);
+  // Where does this company live?
+  const shared = ownerUrlFor(SHARED_DATABASE, prod);
+  const binding = await withClient(shared, async (client) => {
+    const { rows } = await client.query<{ database_binding: string | null }>(
+      "select database_binding from tenants where org_id = $1",
+      [orgId],
+    );
+    return rows[0]?.database_binding ?? SHARED_DATABASE;
+  });
+  if (!isDatabaseBinding(binding)) throw new Error(`The tenants row names ${binding}, which db/databases.ts doesn't list.`);
+
+  const target = binding === SHARED_DATABASE ? shared : ownerUrlFor(binding, prod);
+  console.log(`Seeding company ${orgId} in ${describe(target)}`);
+  const copied = await withClient(target, (client) => seedCompany(client, orgId));
   for (const [table, rows] of Object.entries(copied)) console.log(`  ${table.padEnd(12)} ${rows} row(s) copied`);
   console.log("Done.");
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;
-} finally {
-  await client.end();
 }

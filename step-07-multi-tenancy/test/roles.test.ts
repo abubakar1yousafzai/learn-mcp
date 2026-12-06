@@ -12,7 +12,7 @@ const BUSINESS_TABLES = ["categories", "customers", "products", "orders", "order
 // Runs a statement as the connector inside a transaction that is always
 // rolled back, so a check that wrongly succeeds still changes nothing.
 async function tryAsConnector(sql: string): Promise<unknown> {
-  return withDb(async (db) => {
+  return withDb("HYPERDRIVE", async (db) => {
     await db.query("begin");
     try {
       return await db.query(sql);

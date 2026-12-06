@@ -1,8 +1,9 @@
 import { requireMcpAuth } from "@better-auth/mcp";
 import { getAuth } from "./auth/auth";
-import { resolveCaller, toAuthInfo } from "./auth/caller";
 import { authPage } from "./auth/pages";
+import { errorForLog } from "./db/log-error";
 import { handler } from "./handler";
+import { resolveTenant, toAuthInfo } from "./tenant/context";
 
 let protectedMcp: ((request: Request) => Promise<Response>) | undefined;
 
@@ -13,17 +14,36 @@ let protectedMcp: ((request: Request) => Promise<Response>) | undefined;
 // points at /.well-known/oauth-protected-resource, which is how Claude and
 // ChatGPT find where to sign the user in.
 //
-// Once the token is good, we look up who is calling (resolveCaller) and pass
-// that to the MCP server as the request's authInfo, where every tool,
-// resource and prompt can read it with callerOf(ctx).
+// Once the token is good, we resolve the tenant context once for this
+// request (resolveTenant: company from the token, membership and role from
+// the database, tier) and pass it to the MCP server as the request's
+// authInfo, where every tool, resource and prompt reads it with tenantOf(ctx).
 function getProtectedMcp(): (request: Request) => Promise<Response> {
   protectedMcp ??= (() => {
     const resource = `${getAuth().options.baseURL}/mcp`;
     return requireMcpAuth(
       getAuth(),
       async (request, claims) => {
-        const caller = await resolveCaller(claims);
-        if (!caller) {
+        const requestId = crypto.randomUUID();
+        let tenant: Awaited<ReturnType<typeof resolveTenant>>;
+        try {
+          tenant = await resolveTenant(claims, requestId);
+        } catch (error) {
+          // The company's database couldn't be looked up or isn't one we
+          // have. Fail closed: no tool runs without knowing where the
+          // company's data lives. Retryable, and nothing about the cause
+          // (hosts, rows) goes back to the client; it goes to the log.
+          console.error(JSON.stringify({ event: "tenant_resolve_error", requestId, error: errorForLog(error) }));
+          return Response.json(
+            {
+              jsonrpc: "2.0",
+              id: null,
+              error: { code: -32002, message: "Your company's data can't be reached just now. Try again in a minute." },
+            },
+            { status: 503, headers: { "retry-after": "30" } },
+          );
+        }
+        if (!tenant) {
           // A valid token, but the user is no longer in the company it names
           // (removed since they connected). Signing in again won't help with
           // this company, so this is 403, not 401.
@@ -38,7 +58,7 @@ function getProtectedMcp(): (request: Request) => Promise<Response> {
         }
         // requireMcpAuth has already read and verified the bearer token.
         const token = request.headers.get("authorization")?.replace(/^\w+\s+/, "") ?? "";
-        return handler.fetch(request, { authInfo: toAuthInfo(token, claims, resource, caller) });
+        return handler.fetch(request, { authInfo: toAuthInfo(token, claims, resource, tenant) });
       },
       { resource },
     );

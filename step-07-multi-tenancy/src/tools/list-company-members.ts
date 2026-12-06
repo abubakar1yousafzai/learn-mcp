@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { errorForLog } from "../db/log-error";
 import { getAuth } from "../auth/auth";
-import { callerOf, toRole } from "../auth/caller";
+import { tenantOf, toRole } from "../tenant/context";
 import { toolError } from "./errors";
 
 // At most this many members in one answer, so a big company can't flood the
@@ -47,11 +47,11 @@ export function registerListCompanyMembers(server: McpServer): void {
       },
     },
     async (_args, ctx) => {
-      const caller = callerOf(ctx);
+      const tenant = tenantOf(ctx);
 
       // The role was read from the member table for this very request, so a
       // demoted admin loses access on their next call.
-      if (caller.role !== "admin") {
+      if (tenant.role !== "admin") {
         return toolError(
           "403 Forbidden: only company admins can list company members, and you are a member. " +
             "Do not retry. Tell the user to ask one of their company's admins.",
@@ -64,7 +64,7 @@ export function registerListCompanyMembers(server: McpServer): void {
         const db = (await getAuth().$context).adapter;
         const rows = await db.findMany<MemberRow>({
           model: "member",
-          where: [{ field: "organizationId", value: caller.orgId }],
+          where: [{ field: "organizationId", value: tenant.orgId }],
           sortBy: { field: "createdAt", direction: "asc" },
           limit: MAX_MEMBERS + 1,
         });

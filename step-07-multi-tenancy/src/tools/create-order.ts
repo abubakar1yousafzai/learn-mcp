@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { callerOf } from "../auth/caller";
+import { tenantOf } from "../tenant/context";
 import { forTenant } from "../db/tenant";
 import { createOrder, OrderRefused, type CreatedOrder } from "../sales/create-order";
 import { storageError, toolError } from "./errors";
@@ -88,7 +88,7 @@ export function registerCreateOrder(server: McpServer): void {
     async ({ customer_id, order_date, items }, ctx) => {
       // Any member of the company may record orders; the company comes from
       // the token, never from the arguments.
-      const { orgId } = callerOf(ctx);
+      const { orgId } = tenantOf(ctx);
 
       let created: CreatedOrder;
       try {

@@ -12,30 +12,30 @@ import { withOwnerDb } from "./owner-db";
 
 describe("the Worker reaches Neon", () => {
   it("connects with pg and runs a query", async () => {
-    const row = await withDb(async (db) => (await db.query("select current_database() as name, 1 + 1 as two")).rows[0]);
+    const row = await withDb("HYPERDRIVE", async (db) => (await db.query("select current_database() as name, 1 + 1 as two")).rows[0]);
     expect(row).toEqual({ name: "neondb", two: 2 });
   });
 
   it("connects as the connector role, never the owner", async () => {
-    const row = await withDb(async (db) => (await db.query("select current_user as role")).rows[0]);
+    const row = await withDb("HYPERDRIVE", async (db) => (await db.query("select current_user as role")).rows[0]);
     expect(row).toEqual({ role: "stockroom_app" });
   });
 
   it("gives every client an error listener, so a dropped connection can't crash the request", async () => {
-    const listeners = await withDb(async (db) => db.listenerCount("error"));
+    const listeners = await withDb("HYPERDRIVE", async (db) => db.listenerCount("error"));
     expect(listeners).toBeGreaterThanOrEqual(1);
   });
 
   it("turns a killed connection into a normal rejected promise, and the next call still works", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     // The server ends this very connection mid-query, like a Neon restart.
-    await expect(withDb((db) => db.query("select pg_terminate_backend(pg_backend_pid())"))).rejects.toThrow();
-    expect(await withDb(async (db) => (await db.query("select 1 as ok")).rows[0])).toEqual({ ok: 1 });
+    await expect(withDb("HYPERDRIVE", (db) => db.query("select pg_terminate_backend(pg_backend_pid())"))).rejects.toThrow();
+    expect(await withDb("HYPERDRIVE", async (db) => (await db.query("select 1 as ok")).rows[0])).toEqual({ ok: 1 });
     logged.mockRestore();
   });
 
   it("rejects bad SQL with Postgres's own message", async () => {
-    await expect(withDb((db) => db.query("select * from no_such_table"))).rejects.toThrow(/no_such_table/);
+    await expect(withDb("HYPERDRIVE", (db) => db.query("select * from no_such_table"))).rejects.toThrow(/no_such_table/);
   });
 });
 

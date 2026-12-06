@@ -207,15 +207,29 @@ describe("each company sees only its own sales", () => {
 describe("a database outage", () => {
   afterEach(() => vi.restoreAllMocks());
 
+  // The request's first connection (the tenant router reading where the
+  // company lives) goes through; the tool's own connection then fails, as if
+  // the database dropped mid-request. (When the database is down from the
+  // start, the request is refused with 503 instead: test/tenant-router.test.ts.)
+  function failAfterTenantLookup(): void {
+    const realConnect = Client.prototype.connect;
+    let calls = 0;
+    vi.spyOn(Client.prototype, "connect").mockImplementation(function (this: Client) {
+      calls += 1;
+      return calls === 1 ? (realConnect as () => Promise<Client>).call(this) : Promise.reject(new Error("connect ETIMEDOUT secret-host.neon.tech"));
+    } as typeof realConnect);
+  }
+
   it("becomes a recoverable error without internals", async () => {
-    vi.spyOn(Client.prototype, "connect").mockRejectedValue(new Error("connect ETIMEDOUT secret-host.neon.tech"));
     vi.spyOn(console, "error").mockImplementation(() => {});
     for (const [name, args] of [
       ["describe_schema", {}],
       ["answer_business_question", { question: "monthly_revenue" }],
       ["compare_designs", { question: "customer_count" }],
     ] as const) {
+      failAfterTenantLookup();
       const result = await call(seeded, name, args);
+      vi.mocked(Client.prototype.connect).mockRestore();
       expect(result.isError).toBe(true);
       expect(result.content[0].text).toContain("sales database could not be reached");
       expect(result.content[0].text).not.toContain("secret-host");

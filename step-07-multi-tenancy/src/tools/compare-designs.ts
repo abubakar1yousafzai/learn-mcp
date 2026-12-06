@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { ClientBase } from "pg";
 import { z } from "zod";
-import { callerOf } from "../auth/caller";
+import { tenantOf } from "../tenant/context";
 import { forTenant } from "../db/tenant";
 import { storageError } from "./errors";
 
@@ -228,7 +228,7 @@ export function registerCompareDesigns(server: McpServer): void {
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ question }, ctx) => {
-      const { orgId } = callerOf(ctx);
+      const { orgId } = tenantOf(ctx);
 
       let result: Comparison;
       try {

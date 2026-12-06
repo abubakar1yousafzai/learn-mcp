@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { callerOf } from "../auth/caller";
+import { tenantOf } from "../tenant/context";
 import { forTenant } from "../db/tenant";
 import { QUESTION_NAMES, QUESTIONS } from "../sales/questions";
 import { storageError, toolError } from "./errors";
@@ -44,7 +44,7 @@ export function registerAnswerBusinessQuestion(server: McpServer): void {
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ question, from, to, limit }, ctx) => {
-      const { orgId } = callerOf(ctx);
+      const { orgId } = tenantOf(ctx);
       const rangeError = dateRangeError(from, to);
       if (rangeError) return toolError(rangeError);
 

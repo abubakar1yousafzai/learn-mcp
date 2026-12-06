@@ -35,10 +35,20 @@
   // The id below is not a secret; the password lives only in Hyperdrive.
   // Locally, `npm run dev` uses CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE
   // from .env (git-ignored) instead: step-07-dev, as stockroom_app.
+  //
+  // HYPERDRIVE_ENTERPRISE_1: the dedicated database of one enterprise
+  // company, in its own Neon project (TENANCY.md). Its own Hyperdrive config
+  // (learn-mcp-step-07-db-enterprise-1, caching off, stockroom_app on that
+  // project's step-07 branch). Which company uses it is a row in the tenants
+  // table; every database is listed in db/databases.ts.
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
       "id": "747213ae5b1a43e89dfe261e9195a785"
+    },
+    {
+      "binding": "HYPERDRIVE_ENTERPRISE_1",
+      "id": "0103e6b6e31844498f964eb17f834f45"
     }
   ],
   // Better Auth's database: users, sessions, companies, members and OAuth

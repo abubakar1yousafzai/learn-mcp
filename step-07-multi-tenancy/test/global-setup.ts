@@ -10,10 +10,15 @@ import { readMigrationFiles } from "../db/read-migrations.ts";
 // statement. So every run makes its own Neon branch, applies the migrations
 // to it as the owner with the same runner `npm run db:migrate` uses, gives
 // the connector role stockroom_app a random password there, hands the Worker
-// a HYPERDRIVE binding that connects as stockroom_app, and deletes the branch
-// at the end. The tests never touch your step-07 or step-07-dev branch.
+// a Hyperdrive binding that connects as stockroom_app, and deletes the branch
+// at the end. The tests never touch your step-07 or step-07-dev branches.
 //
-// The branch is made from your project's default branch, which must stay
+// It does that twice, at the same time: once in the shared project (the
+// HYPERDRIVE binding) and once in the enterprise company's own project
+// (HYPERDRIVE_ENTERPRISE_1), so the tests can prove the router sends each
+// company to the right database.
+//
+// Each branch is made from its project's default branch, which must stay
 // empty, so every run also proves the migrations work on a fresh database.
 
 declare module "vitest" {
@@ -23,6 +28,10 @@ declare module "vitest" {
     // The run's branch as the owner: only test code uses it (seeding, and
     // checks the connector isn't allowed to make).
     testOwnerUrl: string;
+    // The same two, for the enterprise project's run branch
+    // (HYPERDRIVE_ENTERPRISE_1).
+    testEnterpriseConnectorUrl: string;
+    testEnterpriseOwnerUrl: string;
     // The migration files the setup applied, in order.
     migrationNames: string[];
   }
@@ -35,17 +44,60 @@ const BRANCH_PREFIX = "test-run-";
 const STALE_AFTER_MS = 60 * 60 * 1000;
 
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
-  // NEON_API_KEY and NEON_PROJECT_ID live in .env.test (git-ignored), never
-  // in .dev.vars, so the API key is never a binding of the Worker.
+  // The API key and project ids live in .env.test (git-ignored), never in
+  // .dev.vars, so the API key is never a binding of the Worker.
   if (existsSync(".env.test")) process.loadEnvFile(".env.test");
   const apiKey = process.env.NEON_API_KEY;
   const projectId = process.env.NEON_PROJECT_ID;
-  if (!apiKey || !projectId) {
+  const enterpriseProjectId = process.env.NEON_ENTERPRISE_PROJECT_ID;
+  if (!apiKey || !projectId || !enterpriseProjectId) {
     throw new Error(
-      "The tests need their own Neon branch. Copy .env.example to .env.test and fill in NEON_API_KEY and NEON_PROJECT_ID.",
+      "The tests need their own Neon branches. Copy the .env.test part of .env.example to .env.test and fill in " +
+        "NEON_API_KEY, NEON_PROJECT_ID and NEON_ENTERPRISE_PROJECT_ID.",
     );
   }
 
+  const files = await readMigrationFiles();
+  const results = await Promise.allSettled([
+    testDatabase(apiKey, projectId, files),
+    testDatabase(apiKey, enterpriseProjectId, files),
+  ]);
+  const teardowns = results.flatMap((result) => (result.status === "fulfilled" ? [result.value.teardown] : []));
+  const teardown = async () => {
+    await Promise.all(teardowns.map((down) => down()));
+  };
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) {
+    await teardown();
+    throw failed.reason;
+  }
+  const [shared, enterprise] = results.map((result) => (result as PromiseFulfilledResult<TestDatabase>).value) as [
+    TestDatabase,
+    TestDatabase,
+  ];
+
+  // Wrangler insists on a local string for every Hyperdrive binding when it
+  // reads wrangler.jsonc for the tests; vitest.config.ts passes the same ones.
+  process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE = shared.connectorUrl;
+  process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE_1 = enterprise.connectorUrl;
+  project.provide("testConnectorUrl", shared.connectorUrl);
+  project.provide("testOwnerUrl", shared.ownerUrl);
+  project.provide("testEnterpriseConnectorUrl", enterprise.connectorUrl);
+  project.provide("testEnterpriseOwnerUrl", enterprise.ownerUrl);
+  project.provide("migrationNames", files.map((file) => file.name));
+
+  return teardown;
+}
+
+type TestDatabase = { connectorUrl: string; ownerUrl: string; teardown: () => Promise<void> };
+
+// One project's branch for this run: made, migrated, given a connector
+// password. Deleted again if anything here fails.
+async function testDatabase(
+  apiKey: string,
+  projectId: string,
+  files: Awaited<ReturnType<typeof readMigrationFiles>>,
+): Promise<TestDatabase> {
   const neon = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
     const response = await fetch(`${API}/projects/${projectId}${path}`, {
       method,
@@ -95,7 +147,6 @@ export default async function setup(project: TestProject): Promise<() => Promise
       }
     }
 
-    const files = await readMigrationFiles();
     const client = new Client({ connectionString: connectionUri });
     client.on("error", (error) => console.error(`Test database connection error: ${error.message}`));
     await client.connect();
@@ -103,8 +154,8 @@ export default async function setup(project: TestProject): Promise<() => Promise
       const { rows } = await client.query<{ found: string | null }>("select to_regclass('public.schema_migrations') as found");
       if (rows[0]?.found) {
         throw new Error(
-          "Your Neon project's default branch already has migrations on it. The tests branch from it, so keep it " +
-            "empty: run db:migrate only on step-07 and your dev branch.",
+          `The default branch of Neon project ${projectId} already has migrations on it. The tests branch from it, so ` +
+            "keep it empty: run db:migrate only on the step-07 and step-07-dev branches.",
         );
       }
       await migrate(client, files);
@@ -120,17 +171,9 @@ export default async function setup(project: TestProject): Promise<() => Promise
     const connectorUrl = new URL(connectionUri);
     connectorUrl.username = "stockroom_app";
     connectorUrl.password = connectorPassword;
-
-    // Wrangler insists on a local string for every Hyperdrive binding when it
-    // reads wrangler.jsonc for the tests; vitest.config.ts passes the same one.
-    process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE = connectorUrl.toString();
-    project.provide("testConnectorUrl", connectorUrl.toString());
-    project.provide("testOwnerUrl", connectionUri);
-    project.provide("migrationNames", files.map((file) => file.name));
+    return { connectorUrl: connectorUrl.toString(), ownerUrl: connectionUri, teardown };
   } catch (error) {
     await teardown();
     throw error;
   }
-
-  return teardown;
 }

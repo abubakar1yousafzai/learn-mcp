@@ -28,6 +28,30 @@ describe("architecture", () => {
     expect(offenders).toEqual([]);
   });
 
+  // The tenant context is built in one place (src/tenant/context.ts) and read
+  // only through tenantOf. A tool that read authInfo or the token itself
+  // could take the company from somewhere else. src/auth/ is the sign-in
+  // server, which puts org_id into the token in the first place.
+  it("only src/tenant/, src/auth/ and src/index.ts touch authInfo or the token claims", () => {
+    const allowed = (path: string) =>
+      path.startsWith("../src/tenant/") || path.startsWith("../src/auth/") || path === "../src/index.ts";
+    const offenders = Object.entries(sources)
+      .filter(([path]) => !allowed(path))
+      .filter(([, text]) => /authInfo|org_id\s*:|claims\./.test(text.replace(/^\s*\/\/.*$/gm, "")))
+      .map(([path]) => path);
+    expect(offenders).toEqual([]);
+  });
+
+  // Tools never know which tier or database they use: only the database
+  // layer (forTenant and the tenant router in src/db/) may ask.
+  it("tools and sales queries never read the tier, the database or a Hyperdrive binding", () => {
+    const offenders = Object.entries(sources)
+      .filter(([path]) => path.startsWith("../src/tools/") || path.startsWith("../src/sales/"))
+      .filter(([, text]) => /\btier\b|\.database\b|HYPERDRIVE|db\/router|db\/databases/.test(text))
+      .map(([path]) => path);
+    expect(offenders).toEqual([]);
+  });
+
   it("every tool that touches Neon goes through forTenant", () => {
     const tools = Object.entries(sources).filter(([path]) => path.startsWith("../src/tools/"));
     for (const [path, text] of tools) {

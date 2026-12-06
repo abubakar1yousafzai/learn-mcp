@@ -2,8 +2,8 @@ import type { ServerContext } from "@modelcontextprotocol/server";
 import { exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkSecret } from "../src/auth/auth";
-import { type Caller, callerOf, callerSchema } from "../src/auth/caller";
 import { handler } from "../src/handler";
+import { type Tenant, tenantOf, tenantSchema } from "../src/tenant/context";
 import { BASE, MCP_URL, removeFromCompany, setRole, signUpAndGetToken } from "./auth-helpers";
 
 const PROTOCOL_VERSION = "2026-07-28";
@@ -35,15 +35,15 @@ function listTools(token?: string): Promise<Response> {
   });
 }
 
-// Calls /mcp with the token and returns the caller the MCP server was given.
-async function callerSeenByServer(token: string): Promise<Caller> {
+// Calls /mcp with the token and returns the tenant context the MCP server was given.
+async function tenantSeenByServer(token: string): Promise<Tenant> {
   const spy = vi.spyOn(handler, "fetch");
   const response = await listTools(token);
   expect(response.status).toBe(200);
   await response.text();
   const options = spy.mock.calls.at(-1)?.[1];
   spy.mockRestore();
-  return callerSchema.parse(options?.authInfo?.extra?.caller);
+  return tenantSchema.parse(options?.authInfo?.extra?.tenant);
 }
 
 afterEach(() => {
@@ -92,21 +92,29 @@ describe("/mcp requires a valid token", () => {
   });
 });
 
-describe("who is calling, inside the MCP server", () => {
-  it("gives the server the user, the company from the token and their role", async () => {
+describe("the tenant context, inside the MCP server", () => {
+  it("gives the server the user, the company from the token, their role, the tier and a request id", async () => {
     const user = await signUpAndGetToken();
-    const caller = await callerSeenByServer(user.token);
-    // A new user is admin of the personal company created at sign-up.
-    expect(caller).toEqual({ userId: user.userId, orgId: user.orgId, role: "admin" });
+    const tenant = await tenantSeenByServer(user.token);
+    // A new user is admin of the personal company created at sign-up, and
+    // every company starts on the shared tier.
+    expect(tenant).toEqual({ userId: user.userId, orgId: user.orgId, role: "admin", tier: "shared", database: "HYPERDRIVE", requestId: expect.any(String) });
+  });
+
+  it("makes a new request id for every request", async () => {
+    const user = await signUpAndGetToken();
+    const first = await tenantSeenByServer(user.token);
+    const second = await tenantSeenByServer(user.token);
+    expect(first.requestId).not.toBe(second.requestId);
   });
 
   it("reads the role from the database on every request, so a demotion counts at once", async () => {
     const user = await signUpAndGetToken();
-    expect((await callerSeenByServer(user.token)).role).toBe("admin");
+    expect((await tenantSeenByServer(user.token)).role).toBe("admin");
 
     await setRole(user, "member");
     // Same token, next call: the new role, not the one at sign-in.
-    expect((await callerSeenByServer(user.token)).role).toBe("member");
+    expect((await tenantSeenByServer(user.token)).role).toBe("member");
   });
 
   it("refuses a valid token with 403 once the user is removed from the company", async () => {
@@ -116,13 +124,13 @@ describe("who is calling, inside the MCP server", () => {
     expect(response.status).toBe(403);
   });
 
-  it("callerOf reads the caller a handler was given, and refuses when there is none", () => {
-    const caller = { userId: "u1", orgId: "o1", role: "member" as const };
-    const withCaller = { http: { authInfo: { extra: { caller } } } } as unknown as ServerContext;
-    expect(callerOf(withCaller)).toEqual(caller);
+  it("tenantOf reads the tenant a handler was given, and refuses when there is none", () => {
+    const tenant: Tenant = { userId: "u1", orgId: "o1", role: "member", tier: "shared", database: "HYPERDRIVE", requestId: "r1" };
+    const withTenant = { http: { authInfo: { extra: { tenant } } } } as unknown as ServerContext;
+    expect(tenantOf(withTenant)).toEqual(tenant);
 
-    const withoutCaller = {} as unknown as ServerContext;
-    expect(() => callerOf(withoutCaller)).toThrow(/No verified caller/);
+    const withoutTenant = {} as unknown as ServerContext;
+    expect(() => tenantOf(withoutTenant)).toThrow(/No verified tenant/);
   });
 });
 

@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { callerOf } from "../auth/caller";
+import { tenantOf } from "../tenant/context";
 import { forTenant } from "../db/tenant";
 import { GROUP_BY, GROUP_SQL, TOTALS_SQL, type SummaryRow, type Totals } from "../sales/summary";
 import { storageError, toolError } from "./errors";
@@ -67,7 +67,7 @@ export function registerGetSalesSummary(server: McpServer): void {
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ group_by, from, to, limit }, ctx) => {
-      const { orgId } = callerOf(ctx);
+      const { orgId } = tenantOf(ctx);
       const rangeError = dateRangeError(from, to);
       if (rangeError) return toolError(rangeError);
 

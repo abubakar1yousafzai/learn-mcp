@@ -88,7 +88,7 @@ describe("matrix: every business table, as company A", () => {
   });
 
   it.each(TABLES)("%s: with no company set, nothing at all", async (table) => {
-    const rows = await withDb(async (db) => (await db.query(`select count(*)::int as n from ${table}`)).rows);
+    const rows = await withDb("HYPERDRIVE", async (db) => (await db.query(`select count(*)::int as n from ${table}`)).rows);
     expect(rows).toEqual([{ n: 0 }]);
   });
 
@@ -197,7 +197,7 @@ describe("query check: the same answers with row-level security bypassed", () =>
     // The tools connect as the owner, which has BYPASSRLS on Neon: nothing
     // but the queries' own `org_id = $1` keeps B's rows out now.
     vi.spyOn(connection, "url").mockReturnValue(env.TEST_OWNER_DATABASE_URL);
-    const role = await withDb(async (db) =>
+    const role = await withDb("HYPERDRIVE", async (db) =>
       (await db.query("select current_user as name, rolbypassrls as bypass from pg_roles where rolname = current_user")).rows[0],
     );
     expect(role).toEqual({ name: "neondb_owner", bypass: true });

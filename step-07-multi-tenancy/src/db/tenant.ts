@@ -1,6 +1,7 @@
 import type { ServerContext } from "@modelcontextprotocol/server";
 import type { Client } from "pg";
-import { callerOf } from "../auth/caller";
+import { tenantOf } from "../tenant/context";
+import { type DatabaseBinding, SHARED_DATABASE } from "../../db/databases";
 import { withDb } from "./client";
 
 // The only way a tool reaches the database (book lesson 19.9).
@@ -19,21 +20,31 @@ import { withDb } from "./client";
 // is_local = true ends with this transaction, commit or rollback.
 //
 // The company is a query parameter ($1), never pasted into the SQL, and it
-// always comes from the verified token (callerOf), never from tool input.
+// always comes from the verified token (tenantOf), never from tool input.
 //
 // Usage, inside a tool:
 //   const rows = await forTenant(ctx, async (db) => (await db.query(sql, [orgId, ...])).rows);
 // Queries still say `where org_id = $1` too: row-level security is the second
 // guard, not the only one (see NOTES.md for which check catches what).
+//
+// Which database: the one the tenant router chose for this company when the
+// request came in (tenantOf(ctx).database, see src/db/router.ts). The shared
+// database for a shared-tier company, its own for an enterprise one. The
+// tool's code is the same either way and never learns which it got.
 export async function forTenant<T>(ctx: ServerContext, work: (db: Client) => Promise<T>): Promise<T> {
-  return withTenant(callerOf(ctx).orgId, work);
+  const { orgId, database } = tenantOf(ctx);
+  return withTenant(orgId, work, database);
 }
 
 // The same, for a company id already known to be verified. forTenant is the
 // one tools use; this one exists for the tests.
-export async function withTenant<T>(orgId: string, work: (db: Client) => Promise<T>): Promise<T> {
+export async function withTenant<T>(
+  orgId: string,
+  work: (db: Client) => Promise<T>,
+  database: DatabaseBinding = SHARED_DATABASE,
+): Promise<T> {
   if (orgId === "") throw new Error("withTenant needs a company id.");
-  return withDb(async (db) => {
+  return withDb(database, async (db) => {
     await db.query("begin");
     try {
       await db.query("select set_config('app.tenant_id', $1, true)", [orgId]);

@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { callerOf } from "../auth/caller";
+import { tenantOf } from "../tenant/context";
 import { forTenant } from "../db/tenant";
 import { storageError } from "./errors";
 
@@ -114,7 +114,7 @@ export function registerDescribeSchema(server: McpServer): void {
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ table }, ctx) => {
-      const { orgId } = callerOf(ctx);
+      const { orgId } = tenantOf(ctx);
       const names: TableName[] = table ? [table] : [...TABLE_NAMES];
 
       let tables: Table[];
