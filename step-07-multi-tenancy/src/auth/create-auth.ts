@@ -1,0 +1,292 @@
+import { cimd } from "@better-auth/cimd";
+import { mcp } from "@better-auth/mcp";
+import { sso } from "@better-auth/sso";
+import { type BetterAuthOptions, betterAuth } from "better-auth";
+import { APIError, createAuthMiddleware } from "better-auth/api";
+import { jwt, organization } from "better-auth/plugins";
+import { fetchClientMetadataResource } from "./cimd-fetch";
+
+// What createAuth needs from the outside world. Passed in (rather than read
+// from cloudflare:workers here) so Better Auth's CLI can load this file in
+// Node to generate the schema, where no Worker bindings exist.
+export type AuthConfig = {
+  // The D1 database Better Auth keeps everything in. The CLI passes an empty
+  // in-memory SQLite database instead (D1 is SQLite too), so the schema it
+  // generates is the full set of tables.
+  database: BetterAuthOptions["database"];
+  // This Worker's public origin, e.g. https://learn-mcp-step-07.<you>.workers.dev
+  // or http://localhost:8787 in local dev.
+  baseURL: string;
+  // Signs sessions, cookies and the OAuth query passed between pages.
+  secret: string;
+  // Origins of company identity providers Stockroom has approved for SSO,
+  // e.g. https://login.microsoftonline.com or https://acme.okta.com. Better
+  // Auth fetches an IdP's discovery document only from a trusted origin, so
+  // a company admin can't point our server at an arbitrary URL. Empty means
+  // no company can register an IdP yet.
+  ssoIdpOrigins: string[];
+};
+
+// Every URL in an IdP registration that our server will contact or send
+// people to. Each must be on an approved origin.
+const IDP_URL_FIELDS = {
+  oidcConfig: ["discoveryEndpoint", "authorizationEndpoint", "tokenEndpoint", "userInfoEndpoint", "jwksEndpoint"],
+  samlConfig: ["entryPoint"],
+} as const;
+
+function idpUrlsIn(body: Record<string, unknown>): string[] {
+  const urls: string[] = [];
+  for (const [section, fields] of Object.entries(IDP_URL_FIELDS)) {
+    const config = body[section];
+    if (typeof config !== "object" || config === null) continue;
+    for (const field of fields) {
+      const value = (config as Record<string, unknown>)[field];
+      if (typeof value === "string") urls.push(value);
+    }
+  }
+  return urls;
+}
+
+function originOf(url: string): string | undefined {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return undefined;
+  }
+}
+
+// SSO sign-ins arrive at these Better Auth paths (OIDC callback, SAML ACS).
+function isSsoSignIn(path: string | undefined): boolean {
+  return path?.startsWith("/sso/callback") === true || path?.startsWith("/sso/saml2/sp/acs") === true;
+}
+
+// Builds the one Better Auth instance this Worker uses. It is both:
+// - the OAuth authorization server Claude and ChatGPT sign users in with, and
+// - the source of the discovery metadata that tells them where it is.
+export function createAuth(config: AuthConfig) {
+  // The MCP endpoint is the protected resource. Access tokens are issued for
+  // exactly this URL (their `aud` claim), so a token minted for some other
+  // server can't be replayed here, and ours can't be replayed elsewhere.
+  const mcpResource = `${config.baseURL}/mcp`;
+
+  // The company IDs a user belongs to, oldest membership first. Read straight
+  // from the member table, so a removal takes effect at once.
+  async function companiesOf(userId: string): Promise<string[]> {
+    const ctx = await auth.$context;
+    const rows = await ctx.adapter.findMany<{ organizationId: string; createdAt: Date }>({
+      model: "member",
+      where: [{ field: "userId", value: userId }],
+      sortBy: { field: "createdAt", direction: "asc" },
+    });
+    return rows.map((row) => row.organizationId);
+  }
+
+  // The company this sign-in is for: the one the user picked (the session's
+  // active organization), but only if they are still a member of it. With no
+  // valid pick, a user in exactly one company gets that one; a user in
+  // several must choose, so we return undefined.
+  async function chosenCompany(
+    userId: string,
+    session: Record<string, unknown>,
+  ): Promise<string | undefined> {
+    const companies = await companiesOf(userId);
+    const active = session.activeOrganizationId;
+    if (typeof active === "string" && companies.includes(active)) return active;
+    return companies.length === 1 ? companies[0] : undefined;
+  }
+
+  const auth = betterAuth({
+    database: config.database,
+    baseURL: config.baseURL,
+    // Every Better Auth endpoint lives under /api/auth. This is also the
+    // issuer path: the issuer is <baseURL>/api/auth.
+    basePath: "/api/auth",
+    secret: config.secret,
+
+    // Users sign in with email and password on our /sign-in page. No email
+    // service is needed for this step, so no email verification yet.
+    emailAndPassword: { enabled: true },
+
+    // The jwt() plugin's own /token endpoint hands out a JWT for a browser
+    // session. We switch it off: access tokens for /mcp come only from the
+    // OAuth flow (/oauth2/token), never from a session cookie.
+    disabledPaths: ["/token"],
+
+    // Origins allowed besides our own: only the approved company IdPs (for
+    // SSO discovery and their SAML posts). Never filled from a provider row
+    // or a request, so it is the operator's decision, not a tenant's.
+    trustedOrigins: config.ssoIdpOrigins,
+
+    hooks: {
+      // A company's IdP must belong to a company. The SSO plugin then checks
+      // the caller is an admin of that company (403 otherwise). Without this
+      // rule any signed-in user could register an IdP owned by nobody.
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/sso/register" && ctx.path !== "/sso/update-provider") return;
+        const body = (ctx.body ?? {}) as Record<string, unknown>;
+        if (ctx.path === "/sso/register" && (typeof body.organizationId !== "string" || body.organizationId === "")) {
+          throw new APIError("BAD_REQUEST", {
+            message: "An identity provider must be linked to your company: pass organizationId (you must be its admin).",
+          });
+        }
+        // The plugin checks trustedOrigins only when it fetches a discovery
+        // document. With skipDiscovery a registration could name any token
+        // or JWKS endpoint, which our Worker would then call. So every
+        // endpoint must be on an origin Stockroom approved.
+        for (const url of idpUrlsIn(body)) {
+          const origin = originOf(url);
+          if (!origin || !config.ssoIdpOrigins.includes(origin)) {
+            throw new APIError("BAD_REQUEST", {
+              message: `${origin ?? url} is not an approved identity provider. Ask Stockroom to approve it first.`,
+            });
+          }
+        }
+      }),
+    },
+
+    databaseHooks: {
+      user: {
+        create: {
+          // Every user belongs to a company. On first sign-up we create a
+          // personal one and make them its admin (creatorRole below). Staff
+          // signing in through their company's SSO for the first time are
+          // the exception: the SSO plugin adds them to that company as
+          // members, so they get no personal company.
+          after: async (user, ctx) => {
+            if (isSsoSignIn(ctx?.path)) return;
+            await auth.api.createOrganization({
+              body: {
+                name: `${user.name || user.email}'s company`,
+                slug: `personal-${user.id.toLowerCase()}`,
+                userId: user.id,
+              },
+            });
+          },
+        },
+      },
+      session: {
+        create: {
+          // A new session starts with the user's first company selected, so
+          // someone in only one company is never asked to choose.
+          before: async (session) => {
+            const [first] = await companiesOf(session.userId);
+            return { data: { ...session, activeOrganizationId: first ?? null } };
+          },
+        },
+      },
+    },
+
+    plugins: [
+      // Companies (tenants), members and roles. Whoever creates a company is
+      // its "admin"; people added later default to "member".
+      organization({ creatorRole: "admin" }),
+
+      // Signs the OAuth access tokens as JWTs and publishes the public keys
+      // at /api/auth/jwks. disableSettingJwtHeader stops it adding a
+      // `set-auth-jwt` header to normal session responses, so a session JWT
+      // never leaks out where it could be mistaken for an access token.
+      jwt({ disableSettingJwtHeader: true }),
+
+      // The OAuth 2.1 authorization server, set up for MCP. It is the OAuth
+      // provider itself, so we don't add oauthProvider() as well.
+      mcp({
+        resource: mcpResource,
+
+        // Where /oauth2/authorize sends the browser. Our own small pages.
+        loginPage: "/sign-in",
+        consentPage: "/consent",
+
+        // openid/profile/email identify the user; offline_access lets the
+        // client get a refresh token so the user isn't asked to sign in
+        // again every hour.
+        scopes: ["openid", "profile", "email", "offline_access"],
+
+        // Only the grants a person signing in needs: the authorization code
+        // (with PKCE) and refresh. No client_credentials, so no app can get a
+        // token for /mcp without a person behind it.
+        grantTypes: ["authorization_code", "refresh_token"],
+
+        // After sign-in and before consent: choose which company this
+        // connection is for. Asked only when the user has more than one.
+        postLogin: {
+          page: "/select-company",
+          shouldRedirect: async ({ user, session, isContinuation }) => {
+            if (isContinuation) {
+              // The page says a company was chosen. Don't trust that: check
+              // the session really has one the user belongs to.
+              return (await chosenCompany(user.id, session)) === undefined;
+            }
+            return (await companiesOf(user.id)).length > 1;
+          },
+          // Consent is stored per company, so agreeing for company A doesn't
+          // grant a client access to company B. The same value reaches
+          // customAccessTokenClaims as referenceId.
+          consentReferenceId: async ({ user, session }) => {
+            const orgId = await chosenCompany(user.id, session);
+            if (!orgId) throw new Error("No company selected for this sign-in");
+            return orgId;
+          },
+        },
+
+        // Puts the chosen company into the access token as `org_id`, so the
+        // MCP server knows which company every call is for. The role is not
+        // put in the token: the server looks it up on every request, so a
+        // demotion takes effect at once.
+        customAccessTokenClaims: ({ referenceId }) =>
+          referenceId ? { org_id: referenceId } : {},
+
+        // Dynamic Client Registration, kept only as the fallback the
+        // 2026-07-28 spec still allows for clients without CIMD. Clients
+        // register without signing in first (that's how DCR works), and
+        // "infer" lets native clients with loopback callbacks register.
+        allowDynamicClientRegistration: true,
+        allowUnauthenticatedClientRegistration: true,
+        clientRegistrationDefaultApplicationType: "infer",
+      }),
+
+      // Client ID Metadata Documents, the preferred way: the client_id is an
+      // HTTPS URL to the client's own description, which we fetch and check.
+      cimd({
+        fetchClientMetadataResource,
+        // Apply the rules the 2026-07-28 MCP spec adds on top of the CIMD
+        // draft (client_name and redirect_uris are required).
+        metadataProfile: "mcp-2026-07-28",
+      }),
+
+      // Sign in with your company (SSO). A company admin registers their
+      // company's OIDC or SAML identity provider (Okta, Entra ID, Google
+      // Workspace...) for their email domain; their staff then type their
+      // work email on /sign-in and are sent to that IdP to sign in.
+      //
+      // SSO only proves who the person is. What they may do is still ours:
+      // they join the company as "member", the role lives in our member
+      // table and is read on every /mcp call, and the access token is still
+      // ours, issued by mcp() for /mcp. The IdP's own tokens never reach the
+      // MCP server.
+      sso({
+        organizationProvisioning: {
+          // Never "admin", and no getRole mapping IdP groups to admin: that
+          // would let whoever controls an IdP group manage this company and
+          // its identity provider. An existing admin promotes people.
+          defaultRole: "member",
+        },
+        // A company proves it owns the email domain with a DNS TXT record
+        // before its IdP can sign anyone in. Without this, an admin could
+        // register an IdP for someone else's domain (say gmail.com) and
+        // capture their staff's sign-ins.
+        domainVerification: { enabled: true },
+        // Only a company admin may register (enforced by the hook above and
+        // the plugin's own admin check); a few IdPs per admin is plenty.
+        providersLimit: 3,
+        // SAML: answers must match a request we sent (the default), and
+        // unsolicited IdP-initiated logins stay off (the default), since an
+        // attacker could use one to sign a victim into the attacker's account.
+        saml: { enableInResponseToValidation: true, allowIdpInitiated: false },
+      }),
+    ],
+  });
+
+  return auth;
+}
+
+export type Auth = ReturnType<typeof createAuth>;
