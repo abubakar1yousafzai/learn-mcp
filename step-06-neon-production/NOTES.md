@@ -1,5 +1,7 @@
 # Step 06 notes
 
+**Live server:** https://learn-mcp-step-06.fde-bootcamp.workers.dev/mcp (deployed 2026-12-06, version `67fb4526`)
+
 ## Branches and roles
 
 | Neon branch | Used for | Reached by |
@@ -79,3 +81,46 @@ I planted three bugs, ran `test/data-matrix.test.ts` and `test/architecture.test
 Why the matrix can't catch bug 3: under row-level security, B's customers are invisible to A's transaction anyway, so the join only ever finds A's customer, and the answer is right. The bug is still real: the query relies on one guard instead of two, and it would leak the day a policy is wrong, dropped, or the query runs as a role with BYPASSRLS. With the policies bypassed, the join matched both companies' customer with the same id, and the answer changed.
 
 A policy with no `WITH CHECK` at all wouldn't be bug 1: PostgreSQL then checks new rows with the `USING` expression, so it still refuses B's rows. Only an explicit `WITH CHECK (true)` opens writes.
+
+## Deploy
+
+1. `npm run db:migrate -- --prod`: applied `0006_row_level_security.sql` to `step-06` (0001 to 0005 had already run).
+2. `npx wrangler deploy --secrets-file .env.deploy`: the first deploy of a new Worker with `secrets.required` must bring its secrets, because `wrangler secret put` needs the Worker to exist. `.env.deploy` (git-ignored) holds only a fresh `BETTER_AUTH_SECRET`, not the one in `.dev.vars`. Not `.env`, which holds the local Hyperdrive string and would have been uploaded too.
+3. Smoke checks: `/mcp` without a token answers 401 with a `WWW-Authenticate` header pointing at `/.well-known/oauth-protected-resource/mcp`; the discovery documents answer; `wrangler secret list` shows only `BETTER_AUTH_SECRET`; step 05 is still live.
+
+## Prompts to try in Claude and ChatGPT
+
+After connecting, signing up and creating a company, the company is seeded with the sample data (`npm run db:seed -- <org id> --prod`).
+
+Paging through orders:
+- "Show me our 5 most recent orders."
+- "Show me the next 5." (the model passes `next_cursor`)
+- "List every order from May 2026, 10 at a time." then "Keep going until you reach the end."
+- "Which orders included Nitrile Gloves this year?" (the model finds the product id with `get_sales_summary` first)
+
+Summaries:
+- "Give me our sales by month for the last 6 months."
+- "Who are our top 5 customers by revenue, and how much do all the others add up to?"
+- "Which 3 products earned the most between March and May 2026?"
+
+Creating an order:
+- "Create an order for Blue Door Bakery: 2 boxes of Nitrile Gloves (100) and 1 pack of Compostable Lid (50)." (the model should look up the ids, confirm with me, then call `create_order`)
+- "Show me that order in the list." (it should be first in `list_orders`)
+- "Create an order for customer 999999." (a clear "not found in your company" error, nothing saved)
+
+## How to confirm the requests went through Hyperdrive
+
+1. **There is no other way to the database.** The Worker's only secret is `BETTER_AUTH_SECRET` (`npx wrangler secret list`). It has no connection string, and `src/db/client.ts` reads `env.HYPERDRIVE.connectionString` only. The deploy output lists `env.HYPERDRIVE (3a510c1c...)` as a binding.
+2. **Hyperdrive's own metrics.** Cloudflare dashboard, Workers & Pages (Compute), Hyperdrive, `learn-mcp-step-06-db`, Metrics: the query count and latency rise when you try the prompts above, and the cache hit ratio stays at 0, because caching is disabled.
+3. **Neon's side.** As the owner on `step-06`, `select usename, application_name, client_addr, state from pg_stat_activity where usename = 'stockroom_app'` shows the pooled connections Hyperdrive keeps open as `stockroom_app`, from Cloudflare addresses, still there between tool calls. Without Hyperdrive, each call would open and close its own connection.
+4. **The Worker's logs.** `npx wrangler tail learn-mcp-step-06` shows each `tools/call` while you try the prompts.
+
+## Reflection
+
+**What I learned.** Two things mainly: row-level security and the data matrix. Before this step I thought adding `where org_id = ...` to every query was enough. Now I get why the database itself should refuse the rows, so one missed filter in the code doesn't leak another company's data. The data matrix was new for me too. You put rows for two companies in, call every tool as company A, and check that nothing from B ever shows up. It's a simple idea, but it gave me a lot more confidence than just reading the code.
+
+**What was hard.** First, the role powers on Neon. I wanted the migration to turn BYPASSRLS off on the role, but Neon doesn't let a normal role change that, not even to switch it off. So I changed the migration to stop with an error if the role already has those powers, instead of trying to fix it. I also found out the owner role (`neondb_owner`) has BYPASSRLS, which means RLS doesn't apply to it at all. That's why the Worker has to use its own role.
+
+Second, bug 3, the customers join without `org_id`. I planted it and expected the data matrix to catch it, but it didn't. Because RLS was already hiding company B's customers, the answer still looked right. Only the query check caught it, because it runs the same query as the owner, where RLS is bypassed. That's when I understood that different tests catch different bugs, and passing one kind of test doesn't mean the query is correct.
+
+**What I'll learn next on my own.** I want to go back to the book and read the RLS and data matrix lessons properly, in more detail, so I understand them fully and not just well enough to finish this step.
