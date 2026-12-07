@@ -1,0 +1,93 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "learn-mcp-step-08",
+  "main": "src/index.ts",
+  // The day this step was created. No nodejs_compat flag: Node.js
+  // compatibility is on by default for dates from 2026-08-04.
+  "compatibility_date": "2026-12-07",
+  // Some packages import Zod as "zod/v4" (the MCP client, via agents) and
+  // others as "zod" (Better Auth). Bundled side by side, the two entry points
+  // initialise in the wrong order and the Worker fails at startup with
+  // "ZodLazy is not a constructor". Pointing both at the one "zod" entry
+  // gives the bundle a single Zod, initialised once. Zod 4's "zod" and
+  // "zod/v4" are the same API, so nothing changes for the code.
+  "alias": {
+    "zod/v4": "zod"
+  },
+  // Secrets the Worker needs, set with `wrangler secret put <NAME>` in
+  // production and in .dev.vars locally. Never written here. Listing them
+  // gives them types (`wrangler types`) and a warning when one is missing.
+  //   BETTER_AUTH_SECRET: signs Better Auth's sessions and OAuth state.
+  // No database secret: the Worker reaches Neon through Hyperdrive (below).
+  "secrets": {
+    "required": ["BETTER_AUTH_SECRET"]
+  },
+  // Business data: Neon's step-08 branch (production), through Hyperdrive,
+  // as the connector role stockroom_app. Created with
+  //   npx wrangler hyperdrive create learn-mcp-step-08-db --caching-disabled
+  //     --connection-string="<stockroom_app's DIRECT string for step-08>"
+  // Direct, not the -pooler host: Hyperdrive is the pool.
+  // Query caching is OFF (--caching-disabled): Hyperdrive keys a cached
+  // answer on the SQL text and its parameters, not on app.tenant_id, so a
+  // query that leans on row-level security would look the same for two
+  // companies and could be served to the wrong one. Writes also never purge
+  // the cache, so a new order would be missing for up to a minute.
+  // The id below is not a secret; the password lives only in Hyperdrive.
+  // Locally, `npm run dev` uses CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE
+  // from .env (git-ignored) instead: step-08-dev, as stockroom_app.
+  //
+  // HYPERDRIVE_ENTERPRISE_1: the dedicated database of one enterprise
+  // company, in its own Neon project (TENANCY.md). Its own Hyperdrive config
+  // (learn-mcp-step-08-db-enterprise-1, caching off, stockroom_app on that
+  // project's step-08 branch). Which company uses it is a row in the tenants
+  // table; every database is listed in db/databases.ts.
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "f77a8d41ded94f31b9e7a8fea57f414a"
+    },
+    {
+      "binding": "HYPERDRIVE_ENTERPRISE_1",
+      "id": "aa1cf2e337914d0bb50883965a135a44"
+    }
+  ],
+  // A cache of each company's settings (the source of truth is Neon's
+  // company_settings table). Keys always come from tenantKey(), e.g.
+  // org:<orgId>:settings, so two companies can never share an entry. Entries
+  // live 60 seconds and are deleted when an admin changes the settings.
+  // Created with
+  //   npx wrangler kv namespace create learn-mcp-step-08-config
+  "kv_namespaces": [
+    {
+      "binding": "CONFIG_CACHE",
+      "id": "d793fc93239f48a5a11eb084bd252810"
+    }
+  ],
+  // Better Auth's database: users, sessions, companies, members and OAuth
+  // clients and tokens. Auth data only; business data is in Neon. Created with
+  //   npx wrangler d1 create learn-mcp-step-08-auth
+  // Its tables come from Better Auth's CLI once the plugins are chosen, as
+  // migration files in ./migrations, applied with
+  //   npx wrangler d1 migrations apply AUTH_DB --local   (and --remote)
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-08-auth",
+      "database_id": "58a07707-81f3-4fa7-bbb7-bca167f71d36",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // This Worker's public origin. Better Auth builds its issuer, endpoint and
+  // MCP resource URLs from it. .dev.vars overrides it with
+  // http://localhost:8787 for local dev. BETTER_AUTH_SECRET is a secret, set
+  // with `wrangler secret put`, never here.
+  "vars": {
+    "BETTER_AUTH_URL": "https://learn-mcp-step-08.fde-bootcamp.workers.dev",
+    // Company identity providers Stockroom has approved for SSO, as a
+    // comma-separated list of https origins. Empty: no company SSO yet.
+    "SSO_IDP_ORIGINS": ""
+  },
+  "observability": {
+    "enabled": true
+  }
+}
