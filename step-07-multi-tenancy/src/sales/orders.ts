@@ -73,17 +73,47 @@ const cursorSchema = z.object({
 });
 type Cursor = z.infer<typeof cursorSchema>;
 
-// Opaque to the model: base64url of a small JSON object. It is not a secret
-// and not signed. Editing it can only move where the caller's own list
-// starts, because the company never comes from the cursor.
-export function encodeCursor(cursor: Cursor): string {
-  return btoa(JSON.stringify(cursor)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+// Opaque to the model: base64url of a small JSON object, then a signature.
+// The signature (HMAC-SHA256) covers the company and the user the cursor was
+// made for, so a cursor only works for the person in the company that got it
+// (book lesson 18.12, rule 4). One company's cursor handed to another, or an
+// edited cursor, is refused like any cursor this tool didn't make.
+// The data was already safe without this (the company comes from the token
+// and row-level security), but a cursor that works anywhere is a handle on
+// someone else's list, and the cross-tenant suite (test/tenancy) refuses it.
+export type CursorOwner = { orgId: string; userId: string };
+
+const b64url = (bytes: Uint8Array) =>
+  btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+const fromB64url = (text: string) => Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
+
+// A key for cursors only, derived from the server's secret, so a cursor
+// signature can never be mistaken for any other signature Better Auth makes.
+async function cursorKey(secret: string): Promise<CryptoKey> {
+  const material = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`list_orders cursor
+${secret}`));
+  return crypto.subtle.importKey("raw", material, { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
 }
 
-export function decodeCursor(text: string): Cursor | null {
+const signed = (owner: CursorOwner, payload: string) => new TextEncoder().encode(`${owner.orgId}
+${owner.userId}
+${payload}`);
+
+export async function encodeCursor(cursor: Cursor, owner: CursorOwner, secret: string): Promise<string> {
+  const payload = b64url(new TextEncoder().encode(JSON.stringify(cursor)));
+  const tag = new Uint8Array(await crypto.subtle.sign("HMAC", await cursorKey(secret), signed(owner, payload)));
+  return `${payload}.${b64url(tag)}`;
+}
+
+// The cursor, or null if it isn't one this tool made for this owner.
+export async function decodeCursor(text: string, owner: CursorOwner, secret: string): Promise<Cursor | null> {
   try {
-    const json = atob(text.replaceAll("-", "+").replaceAll("_", "/"));
-    const parsed = cursorSchema.safeParse(JSON.parse(json));
+    const [payload, tag, extra] = text.split(".");
+    if (!payload || !tag || extra !== undefined) return null;
+    // verify compares in constant time.
+    const ok = await crypto.subtle.verify("HMAC", await cursorKey(secret), fromB64url(tag), signed(owner, payload));
+    if (!ok) return null;
+    const parsed = cursorSchema.safeParse(JSON.parse(new TextDecoder().decode(fromB64url(payload))));
     return parsed.success ? parsed.data : null;
   } catch {
     return null;

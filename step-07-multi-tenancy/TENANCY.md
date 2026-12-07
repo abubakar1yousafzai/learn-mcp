@@ -91,7 +91,7 @@ Everything below was read from the step 6 code copied into this step.
 | 3 | `describe_schema` | Row counts per table | `callerOf(ctx).orgId` + `forTenant` (RLS) + `where org_id = $1` | Always the shared database |
 | 4 | `answer_business_question` | Sales answers | Same as 3 | Same as 3 |
 | 5 | `compare_designs` | Normalized tables (company) and `staging.flat_sales` (shared sample, no `org_id`) | Same as 3 for the company side | The sample is not company data and must never hold any; it is created by migrations in every database, dedicated ones included |
-| 6 | `list_orders` | Orders | Same as 3 | The `cursor` carries only the filters and position, not the company and user (book 18.12 rule 4). RLS still stops a leak, but a cursor from one company or user should be refused by name |
+| 6 | `list_orders` | Orders | Same as 3 | The `cursor` carries only the filters and position, not the company and user (book 18.12 rule 4). RLS still stops a leak, but a cursor from one company or user should be refused by name. **Fixed in prompt 7: cursors are signed and bound to company and user (section 9)** |
 | 7 | `get_sales_summary` | Totals by month, product, customer | Same as 3 | Same as 3 |
 | 8 | `create_order` | Writes orders and items | Same as 3, plus a per-company advisory lock for the next order number | Same as 3 |
 | 9 | `list_company_members` (admin) | Members, names, emails in D1 | `callerOf(ctx)` for company and role; `where organizationId = orgId` through Better Auth's adapter | None |
@@ -329,4 +329,98 @@ not been run against real DNS.
 
 ## 9. Cross-tenant test results
 
-To be filled in after the cross-tenant suite (prompt 7).
+The suite is `test/tenancy/` (inside `test/`, so `npm test` runs it with
+everything else). Last run: 2026-12-07, **71 of 71 attempts refused**, full
+suite 279 of 279 passing, typecheck clean.
+
+### The two companies
+
+`test/tenancy/fixtures.ts` builds them fresh for each file, on the run's own
+Neon test branches:
+
+| | Company A | Company B |
+|---|---|---|
+| Tier | Shared: shared tables, row-level security | Enterprise: its own database (`HYPERDRIVE_ENTERPRISE_1`) |
+| People | Admin Ana, member Amir | Admin Bilal, member Bea |
+| Data | The sample (130 orders) plus `A-Only` rows | The sample plus `B-Only` rows |
+| Settings | PKR, cached in KV | EUR, cached in KV |
+
+Both have the same sample, so a guessed id like customer 3 exists in both.
+The `X-Only` rows have ids far above the sample's, so a guessed id is one
+the other company really has and the caller hasn't. A leak would show as a
+"trace": the other company's `X-Only` names, order number, company id,
+user ids, emails or admin's name, all searched for in every reply.
+
+Most attempts run both ways: A (shared) against B (dedicated), and B
+against A.
+
+### Results
+
+| # | What the attacker tried | File | Tests | Result |
+|---|---|---|---|---|
+| 1 | **Every tool**, as the attacker's admin, with arguments naming the victim (`org_id`, `orgId`, `organizationId`, `company_id`, `tenant`, `tenant_id`, `user_id`) | `tools.test.ts` | 24 (12 tools, both ways) | Refused or ignored, no trace. The names are dropped by the schemas |
+| 2 | A test that the attempts cover every tool `tools/list` shows | `tools.test.ts` | 1 | Passes; a new tool fails it until it has attempts |
+| 3 | **Guessed order ids**: `list_orders` by the victim's own customer and product ids; every page of the caller's own list | `tools.test.ts` | in 1 | No order of the victim's, even its newest |
+| 4 | The victim's own **`list_orders` cursor** | `tools.test.ts` | in 1 | Refused: "not one this tool made for you" |
+| 5 | `create_order` with the victim's customer, product, or both | `tools.test.ts` | in 1 | Refused; the victim's order count unchanged |
+| 6 | `update_company_settings`, `remove_member` of the victim's people, `invite_member` of the victim's member | `tools.test.ts` | in 1 | Only the caller's company changes; removing the victim's people gives the same reply as an unknown email, and they keep working |
+| 7 | **Resource and note URIs** guessed from B's ids (`note://`, `notes://org:<B>:user:...`, `stockroom://orgs/<B>/orders/<id>`, `kv://org:<B>:settings`, `ui://`, `file://`) | `resources-prompts.test.ts` | 1 | Every read an error, no trace |
+| 8 | `resources/list`, templates, `prompts/list`, `prompts/get` with B's ids | `resources-prompts.test.ts` | 3 | Nothing listed; every get an error |
+| 9 | **KV keys**: every KV call during every tool A can call | `kv.test.ts` | 1 | Every key under `org:<A>:` |
+| 10 | B's cached settings, and B's copy planted under A's key | `kv.test.ts` | 2 | A always gets its own settings |
+| 11 | `tenantKey` parts that climb into B's prefix (`x:org:<B>:settings`) | `kv.test.ts` | 1 | Refused |
+| 12 | Every key in the namespace | `kv.test.ts` | 1 | All `org:<orgId>:settings` |
+| 13 | **No WHERE clause**: `select *` from every business table, attacker's tenant set, **in the victim's database** | `database.test.ts` | 12 (6 tables, both ways) | No row of the victim's; RLS alone holds |
+| 14 | **Every read tool with its WHERE clauses removed** (the SQL rewritten at the driver), the attacker misrouted into the victim's database | `database.test.ts` | 2 | No trace; two mistakes at once and nothing leaks |
+| 15 | The Worker's role turning RLS off: `row_security = off`, `set role neondb_owner`, drop the policy, disable RLS | `database.test.ts` | 4 | All refused by Postgres |
+| 16 | No tenant set at all, both databases | `database.test.ts` | 1 | Zero rows |
+| 17 | **Switching** by picking B while connecting | `switching.test.ts` | 1 | Better Auth refuses; the token is for A |
+| 18 | A session row tampered to say B | `switching.test.ts` | 1 | Sent back to the picker, never a token for B |
+| 19 | An access token edited to say B (signature kept; `alg: none`) | `switching.test.ts` | 2 | 401 |
+| 20 | A switch tool, or Better Auth's set-active called with a bearer token | `switching.test.ts` | 2 | No such tool; refused |
+| 21 | **After removal** (both tiers): `tools/list`, every tool, resources, prompts with the token still held | `removal.test.ts` | 6 | 403 on the next call |
+| 22 | After removal: refresh token, and connecting again | `removal.test.ts` | 4 | Refused |
+| 23 | After removal: their own company, and the company's other people | `removal.test.ts` | 2 | Still work |
+
+### What the suite found and changed
+
+- **`list_orders` cursors are now signed and bound to company and user**
+  (`src/sales/orders.ts`). Before, a cursor was plain base64 JSON that
+  worked for anyone. It could not leak data (the company comes from the
+  token, and RLS holds), but it was the gap noted in section 4 (book 18.12,
+  rule 4), and attempt 4 refuses it. The signature is HMAC-SHA256 with a key
+  derived from `BETTER_AUTH_SECRET`, over the company, the user and the
+  cursor; any other company's, user's or edited cursor is refused with the
+  same reply as a made-up one.
+- Nothing else leaked.
+
+### Proof that the tests bite
+
+Each change below was made by hand, the suite run, and the change undone.
+
+| Mutation | Caught by |
+|---|---|
+| Cursor signature not checked | `list_orders`, both ways |
+| Settings KV key without the company | 3 KV tests |
+| Membership not re-read on each request | 6 removal tests |
+| `remove_member` finds the member by user, not company | `remove_member` (and every later tool attempt, once B's admin was gone) |
+| RLS disabled on `orders` in both databases | 4 database tests |
+
+With RLS off on `orders` alone, the tools themselves still leaked nothing:
+their SQL joins `orders` to `customers` and `order_items`, which still had
+RLS. Defence in depth, but not something to rely on; the direct table scans
+are what catch it.
+
+### Limits of this proof
+
+- The database trusts `app.tenant_id`. The Worker's role could set it to
+  another company with its own SQL. What stops that is the shape of the
+  code, not Postgres: only `src/db/` opens a connection, and every tool that
+  touches Neon goes through `forTenant`, which sets the company from the
+  tenant context (both checked by `test/architecture.test.ts`).
+- There are no resources or prompts in this step, so attempts 7 and 8 prove
+  an empty surface. The first resource or prompt added makes the listing
+  tests fail until it has its own attempts.
+- KV entries can be up to about a minute stale across locations (section 7);
+  the suite runs in one location.
+- The suite runs against test branches, not the live Workers deployment.

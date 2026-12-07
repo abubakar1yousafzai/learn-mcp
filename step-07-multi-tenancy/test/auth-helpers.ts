@@ -9,7 +9,15 @@ export const BASE = "http://localhost:8787";
 export const MCP_URL = `${BASE}/mcp`;
 const REDIRECT_URI = "http://127.0.0.1:33418/callback";
 
-export type TestUser = { token: string; userId: string; orgId: string; email: string };
+export type TestUser = {
+  token: string;
+  userId: string;
+  orgId: string;
+  email: string;
+  // From the sign-in that produced this token, to try the refresh grant.
+  refreshToken?: string;
+  clientId?: string;
+};
 
 // A tiny cookie jar, standing in for the browser.
 export class Browser {
@@ -92,7 +100,7 @@ export async function startAuthorization(browser: Browser): Promise<Started> {
 
 // 4-5. Allow on /consent, then swap the code for tokens, as the client's
 // back end does.
-export async function consentAndGetToken(browser: Browser, started: Started, consentPage: URL): Promise<{ token: string; claims: any }> { // any: decoded JWT payload
+export async function consentAndGetToken(browser: Browser, started: Started, consentPage: URL): Promise<{ token: string; refreshToken: string; claims: any }> { // any: decoded JWT payload
   const consented = await browser.postJson("/api/auth/oauth2/consent", {
     accept: true,
     oauth_query: consentPage.search.slice(1),
@@ -112,9 +120,9 @@ export async function consentAndGetToken(browser: Browser, started: Started, con
       resource: MCP_URL,
     }),
   });
-  const { access_token: token }: { access_token: string } = await tokenRes.json();
+  const { access_token: token, refresh_token: refreshToken }: { access_token: string; refresh_token: string } = await tokenRes.json();
   const claims = JSON.parse(atob(token.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/")));
-  return { token, claims };
+  return { token, refreshToken, claims };
 }
 
 // Signs up a brand-new user (who gets a personal company, as admin) and
@@ -151,9 +159,9 @@ export async function signInAndGetToken(user: TestUser, orgId: string): Promise<
     if (!picked.ok) throw new Error(`Could not pick company ${orgId}: ${picked.status} ${await picked.text()}`);
     next = await nextUrl(await browser.postJson("/api/auth/oauth2/continue", { postLogin: true, oauth_query: next.search.slice(1) }));
   }
-  const { token, claims } = await consentAndGetToken(browser, started, next);
+  const { token, refreshToken, claims } = await consentAndGetToken(browser, started, next);
   if (claims.org_id !== orgId) throw new Error(`Connected for ${claims.org_id}, not ${orgId}`);
-  return { token, userId: claims.sub, orgId: claims.org_id, email: user.email };
+  return { token, userId: claims.sub, orgId: claims.org_id, email: user.email, refreshToken, clientId: started.clientId };
 }
 
 // A browser signed in as this user with a session cookie, outside any OAuth

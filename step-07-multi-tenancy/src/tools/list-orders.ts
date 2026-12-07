@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { tenantOf } from "../tenant/context";
 import { forTenant } from "../db/tenant";
@@ -73,7 +74,8 @@ export function registerListOrders(server: McpServer): void {
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ from, to, customer_id, product_id, limit, cursor }, ctx) => {
-      const { orgId } = tenantOf(ctx);
+      const { orgId, userId } = tenantOf(ctx);
+      const owner = { orgId, userId };
       const rangeError = dateRangeError(from, to);
       if (rangeError) return toolError(rangeError);
 
@@ -86,9 +88,11 @@ export function registerListOrders(server: McpServer): void {
 
       let after: { date: string; id: number } | null = null;
       if (cursor) {
-        const decoded = decodeCursor(cursor);
+        const decoded = await decodeCursor(cursor, owner, env.BETTER_AUTH_SECRET);
         if (!decoded) {
-          return toolError("cursor is not one this tool made. Pass next_cursor exactly as returned, or leave cursor out to start again.");
+          return toolError(
+            "cursor is not one this tool made for you. Pass next_cursor exactly as returned, or leave cursor out to start again.",
+          );
         }
         if (!sameFilters(decoded.filters, filters)) {
           return toolError(
@@ -111,7 +115,10 @@ export function registerListOrders(server: McpServer): void {
 
       const page = rows.slice(0, limit);
       const last = page.at(-1);
-      const next_cursor = rows.length > limit && last ? encodeCursor({ after: { date: last.order_date, id: last.order_id }, filters }) : null;
+      const next_cursor =
+        rows.length > limit && last
+          ? await encodeCursor({ after: { date: last.order_date, id: last.order_id }, filters }, owner, env.BETTER_AUTH_SECRET)
+          : null;
 
       const text =
         page.length === 0
