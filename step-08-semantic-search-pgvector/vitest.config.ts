@@ -9,6 +9,11 @@ export default defineConfig({
     // after that setup, once the run's own Neon branch exists.
     cloudflareTest(async ({ inject }) => ({
       wrangler: { configPath: "./wrangler.jsonc" },
+      // Never reach real Cloudflare services from a test: the AI binding is
+      // not proxied to Workers AI, so tests need no network for it and no
+      // Cloudflare login, and run the same in CI. Embeddings come from the
+      // test embedder instead (EMBEDDINGS below).
+      remoteBindings: false,
       miniflare: {
         bindings: {
           // Better Auth's tables, applied to the test D1 database by
@@ -20,6 +25,9 @@ export default defineConfig({
           BETTER_AUTH_URL: "http://localhost:8787",
           // One made-up IdP the tests may register (never contacted).
           SSO_IDP_ORIGINS: "https://idp.example.com",
+          // test-lexicon-v1 (src/ai/test-embedder.ts): fixed numbers, no
+          // network. Overrides "workers-ai" from wrangler.jsonc.
+          EMBEDDINGS: "test",
           // The run's branch as the owner, for test code only (seeding, and
           // checking what the connector can't do). The Worker's own code
           // never reads it.

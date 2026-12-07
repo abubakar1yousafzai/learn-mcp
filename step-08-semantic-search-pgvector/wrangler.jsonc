@@ -77,6 +77,15 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Workers AI, for embeddings: src/ai/embed.ts calls @cf/baai/bge-m3, which
+  // turns text into 1,024 numbers. No key in the Worker: the binding is
+  // authorised by the account the Worker is deployed to. Free up to 10,000
+  // neurons a day (bge-m3 uses 1,075 per million input tokens).
+  // The tests never call it: vitest.config.ts sets EMBEDDINGS to "test" and
+  // turns remote bindings off.
+  "ai": {
+    "binding": "AI"
+  },
   // This Worker's public origin. Better Auth builds its issuer, endpoint and
   // MCP resource URLs from it. .dev.vars overrides it with
   // http://localhost:8787 for local dev. BETTER_AUTH_SECRET is a secret, set
@@ -85,7 +94,12 @@
     "BETTER_AUTH_URL": "https://learn-mcp-step-08.fde-bootcamp.workers.dev",
     // Company identity providers Stockroom has approved for SSO, as a
     // comma-separated list of https origins. Empty: no company SSO yet.
-    "SSO_IDP_ORIGINS": ""
+    "SSO_IDP_ORIGINS": "",
+    // Which embedder src/ai/embed.ts uses: "workers-ai" (bge-m3, the real
+    // model) or "test" (test-lexicon-v1, a fixed word list with no network,
+    // for unit tests and CI). Passages and questions must come from the same
+    // one, so every stored embedding records its model's name.
+    "EMBEDDINGS": "workers-ai"
   },
   "observability": {
     "enabled": true
