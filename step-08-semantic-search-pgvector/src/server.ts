@@ -3,6 +3,8 @@ import { registerAnswerBusinessQuestion } from "./tools/answer-business-question
 import { registerCompareDesigns } from "./tools/compare-designs";
 import { registerCreateOrder } from "./tools/create-order";
 import { registerDescribeSchema } from "./tools/describe-schema";
+import { registerFindProducts } from "./tools/find-products";
+import { registerSearchSalesPolicy } from "./tools/search-sales-policy";
 import { registerGetSalesSummary } from "./tools/get-sales-summary";
 import { registerGetCompanySettings } from "./tools/get-company-settings";
 import { registerInviteMember } from "./tools/invite-member";
@@ -29,6 +31,11 @@ export function createServer(): McpServer {
   registerListOrders(server);
   registerGetSalesSummary(server);
   registerCreateOrder(server);
+
+  // Search by meaning (pgvector): the company's policies and catalogue,
+  // cited, or an honest "not covered".
+  registerSearchSalesPolicy(server);
+  registerFindProducts(server);
 
   // The company: which ones the user is in, its settings, and its people.
   // The admin-only ones check the role themselves.

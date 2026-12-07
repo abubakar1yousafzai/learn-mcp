@@ -62,6 +62,7 @@ describe("tool contract", () => {
       "compare_designs",
       "create_order",
       "describe_schema",
+      "find_products",
       "get_company_settings",
       "get_sales_summary",
       "invite_member",
@@ -69,6 +70,7 @@ describe("tool contract", () => {
       "list_my_companies",
       "list_orders",
       "remove_member",
+      "search_sales_policy",
       "update_company_settings",
     ]);
 
@@ -110,6 +112,10 @@ describe("tool contract", () => {
       ["compare_designs", { question: "customer_count" }],
       ["list_orders", {}],
       ["get_sales_summary", { group_by: "month" }],
+      // This company has no policies loaded, so the search abstains: still a
+      // result, not an error. (find_products, with no product embedded yet,
+      // is a clear error instead; see test/tenancy/policy-search.test.ts.)
+      ["search_sales_policy", { question: "Can I give a new customer 20% off?" }],
     ];
     for (const [name, args] of calls) {
       const result = (await rpc("tools/call", { name, arguments: args }, name)).result;

@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { TestUser } from "../auth-helpers";
-import { type Company, expectNoTraceOf, orderCount, type Pair, rpc, tool, twoCompanies } from "./fixtures";
+import { type Company, expectNoTraceOf, orderCount, type Pair, POLICY_RULES, rpc, tool, twoCompanies } from "./fixtures";
 
 // Every tool, used by one company's admin (the most powerful caller) to try
 // to reach the other company: guessed ids that really are the other
@@ -117,6 +117,28 @@ const ATTEMPTS: Record<string, Attempt> = {
     const ours = await noTrace(attacker, victim, "create_order", { customer_id: 1, items: [{ product_id: 1, quantity: 1 }] });
     expect(ours.isError, JSON.stringify(ours)).not.toBe(true);
     expect(await orderCount(victim)).toBe(before);
+  },
+
+  search_sales_policy: async (attacker, victim) => {
+    // A general question, and each of the victim's rules word for word (the
+    // closest a question can ever be to them): only the attacker's own rules
+    // come back.
+    const victimRules = POLICY_RULES[victim.label].map(([, rule]) => rule);
+    for (const question of ["How much discount can I give without approval?", ...victimRules]) {
+      const result = await noTrace(attacker, victim, "search_sales_policy", { question });
+      expect(result.isError, question).not.toBe(true);
+      for (const passage of result.structuredContent.passages) expect(passage.content, question).toContain(attacker.marker);
+    }
+  },
+
+  find_products: async (attacker, victim) => {
+    const victimDescription = `${victim.marker} insulated cold box that keeps vaccines and chilled food cold.`;
+    for (const looking_for of ["something that keeps vaccines cold", victimDescription]) {
+      const result = await noTrace(attacker, victim, "find_products", { looking_for });
+      expect(result.isError, looking_for).not.toBe(true);
+      // The attacker's own cold box is the match; the victim's never is.
+      expect(result.structuredContent.products[0]?.product_id, looking_for).toBe(attacker.only.product_id);
+    }
   },
 
   list_my_companies: async (attacker, victim) => {

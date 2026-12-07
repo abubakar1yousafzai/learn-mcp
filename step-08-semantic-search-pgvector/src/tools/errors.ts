@@ -6,6 +6,7 @@
 // the tool's Zod schema first and returns the schema's message as a tool
 // error, which is why the schemas carry their own clear messages.
 
+import { EmbeddingError } from "../ai/vectors";
 import { errorForLog } from "../db/log-error";
 
 type ToolError = {
@@ -30,6 +31,18 @@ export function storageError(tool: string, error: unknown, retry = "Try the same
   return toolError(
     `The sales database could not be reached just now. ${retry} ` +
       "If it fails again, tell the user the sales data service is having trouble.",
+  );
+}
+
+// For a failure to embed the user's text (Workers AI unreachable, over its
+// daily limit, or an answer that failed checkVectors). Only the kind of error
+// is logged: a Workers AI error could quote the text, which is the user's.
+export function embeddingError(tool: string, error: unknown): ToolError {
+  const kind = error instanceof EmbeddingError ? error.message : error instanceof Error ? error.name : typeof error;
+  console.error(JSON.stringify({ event: "tool_embedding_error", tool, error: kind }));
+  return toolError(
+    "The search service could not read the request just now. Try the same call once more. " +
+      "If it fails again, tell the user search is having trouble.",
   );
 }
 
