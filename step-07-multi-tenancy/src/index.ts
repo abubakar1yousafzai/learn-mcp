@@ -47,6 +47,7 @@ function getProtectedMcp(): (request: Request) => Promise<Response> {
           // A valid token, but the user is no longer in the company it names
           // (removed since they connected). Signing in again won't help with
           // this company, so this is 403, not 401.
+          console.log(JSON.stringify({ event: "mcp_refused", requestId, reason: "not_a_member", orgId: claims.org_id, userId: claims.sub }));
           return Response.json(
             {
               jsonrpc: "2.0",
@@ -58,7 +59,28 @@ function getProtectedMcp(): (request: Request) => Promise<Response> {
         }
         // requireMcpAuth has already read and verified the bearer token.
         const token = request.headers.get("authorization")?.replace(/^\w+\s+/, "") ?? "";
-        return handler.fetch(request, { authInfo: toAuthInfo(token, claims, resource, tenant) });
+        const started = Date.now();
+        const response = await handler.fetch(request, { authInfo: toAuthInfo(token, claims, resource, tenant) });
+        // One line per call (book lesson 18.12, rule 6): who, which company,
+        // and which database its queries were sent to. Ids only, never
+        // arguments or results. Read it with `npx wrangler tail` or in the
+        // dashboard's Workers Logs, filtered on event = mcp_request.
+        console.log(
+          JSON.stringify({
+            event: "mcp_request",
+            requestId,
+            orgId: tenant.orgId,
+            userId: tenant.userId,
+            role: tenant.role,
+            tier: tenant.tier,
+            database: tenant.database,
+            method: request.headers.get("mcp-method")?.slice(0, 64) ?? null,
+            tool: request.headers.get("mcp-name")?.slice(0, 64) ?? null,
+            status: response.status,
+            ms: Date.now() - started,
+          }),
+        );
+        return response;
       },
       { resource },
     );

@@ -127,6 +127,21 @@ describe("the same tools, each company's own database", () => {
     expect(await ordersOf(enterpriseDb, sam.orgId)).toBe(0);
   });
 
+  it("logs one line per call naming the company's tier and database, and no data", async () => {
+    const lines: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((line: unknown) => {
+      lines.push(String(line));
+    });
+    for (const user of [sam, erin]) await callTool(user, "list_orders", { limit: 1 });
+    const logged = lines.filter((l) => l.includes('"mcp_request"')).map((l) => JSON.parse(l));
+    expect(logged).toEqual([
+      expect.objectContaining({ orgId: sam.orgId, tier: "shared", database: "HYPERDRIVE", method: "tools/call", tool: "list_orders", status: 200 }),
+      expect.objectContaining({ orgId: erin.orgId, tier: "enterprise", database: "HYPERDRIVE_ENTERPRISE_1", tool: "list_orders", status: 200 }),
+    ]);
+    // Ids only: no order, customer or argument.
+    expect(lines.join("\n")).not.toMatch(/SO-\d|limit/);
+  });
+
   it("writes: create_order lands in the company's own database and nowhere else", async () => {
     for (const [user, home, other] of [
       [sam, sharedDb, enterpriseDb],
