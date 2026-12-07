@@ -62,21 +62,34 @@ describe("tool contract", () => {
       "compare_designs",
       "create_order",
       "describe_schema",
+      "get_company_settings",
       "get_sales_summary",
+      "invite_member",
       "list_company_members",
+      "list_my_companies",
       "list_orders",
+      "remove_member",
+      "update_company_settings",
     ]);
 
-    // Every tool but create_order only reads: safe to run without asking.
-    // create_order writes, but only adds rows, and twice means two orders.
+    // The tools that write, and how. Every other tool only reads: safe to run
+    // without asking.
+    //   create_order             adds rows; twice means two orders
+    //   invite_member            adds a pending invitation; again returns the same one
+    //   update_company_settings  replaces the old values; the same values twice is the same
+    //   remove_member            takes access away; again changes nothing more
+    const writes: Record<string, object> = {
+      create_order: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      invite_member: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      update_company_settings: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      remove_member: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    };
     for (const tool of Object.values<any>(tools)) {
       expect(tool.title).toBeTruthy();
       expect(tool.outputSchema).toBeTruthy();
-      if (tool.name === "create_order") {
-        expect(tool.annotations).toEqual({ readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false });
-      } else {
-        expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
-      }
+      expect(tool.annotations, tool.name).toEqual(
+        writes[tool.name] ?? { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      );
     }
     // No tool takes SQL, or a company or user: the company comes from the token.
     for (const tool of Object.values<any>(tools)) {
@@ -90,6 +103,8 @@ describe("tool contract", () => {
   it("returns structured content and a short text summary from every tool", async () => {
     const calls: [string, Record<string, unknown>][] = [
       ["list_company_members", {}],
+      ["list_my_companies", {}],
+      ["get_company_settings", {}],
       ["describe_schema", {}],
       ["answer_business_question", { question: "monthly_revenue" }],
       ["compare_designs", { question: "customer_count" }],

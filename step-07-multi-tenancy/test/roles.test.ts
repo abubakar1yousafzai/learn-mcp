@@ -61,7 +61,7 @@ describe("what the connector may do", () => {
     }
   });
 
-  it("may insert orders and order lines, and nothing else", async () => {
+  it("may insert orders and order lines, save company settings, and nothing else", async () => {
     const { rows } = await withOwnerDb((db) =>
       db.query<{ table_name: string; privilege_type: string }>(
         `select table_name, privilege_type from information_schema.role_table_grants
@@ -70,6 +70,9 @@ describe("what the connector may do", () => {
       ),
     );
     expect(rows).toEqual([
+      // update_company_settings creates the row once, then changes it (0009).
+      { table_name: "company_settings", privilege_type: "INSERT" },
+      { table_name: "company_settings", privilege_type: "UPDATE" },
       { table_name: "order_items", privilege_type: "INSERT" },
       { table_name: "orders", privilege_type: "INSERT" },
     ]);

@@ -179,7 +179,16 @@ export function createAuth(config: AuthConfig) {
     plugins: [
       // Companies (tenants), members and roles. Whoever creates a company is
       // its "admin"; people added later default to "member".
-      organization({ creatorRole: "admin" }),
+      //
+      // Invitations: the server sends no email, so the only proof that the
+      // person accepting owns the invited address is a VERIFIED email on
+      // their account. requireEmailVerificationOnInvitation makes Better
+      // Auth refuse to show, accept or reject an invitation for a signed-in
+      // user whose email isn't verified, on top of its own check that the
+      // email matches. Email-and-password accounts aren't verified in this
+      // step (no email service), so today only accounts whose email an
+      // identity provider vouched for can accept (TENANCY.md).
+      organization({ creatorRole: "admin", requireEmailVerificationOnInvitation: true }),
 
       // Signs the OAuth access tokens as JWTs and publishes the public keys
       // at /api/auth/jwks. disableSettingJwtHeader stops it adding a

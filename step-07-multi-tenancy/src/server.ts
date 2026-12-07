@@ -4,8 +4,13 @@ import { registerCompareDesigns } from "./tools/compare-designs";
 import { registerCreateOrder } from "./tools/create-order";
 import { registerDescribeSchema } from "./tools/describe-schema";
 import { registerGetSalesSummary } from "./tools/get-sales-summary";
+import { registerGetCompanySettings } from "./tools/get-company-settings";
+import { registerInviteMember } from "./tools/invite-member";
 import { registerListCompanyMembers } from "./tools/list-company-members";
+import { registerListMyCompanies } from "./tools/list-my-companies";
 import { registerListOrders } from "./tools/list-orders";
+import { registerRemoveMember } from "./tools/remove-member";
+import { registerUpdateCompanySettings } from "./tools/update-company-settings";
 
 // Builds a brand-new MCP server. createMcpHandler calls this once per request,
 // so nothing from one request (or one user) can leak into the next. Business
@@ -25,8 +30,14 @@ export function createServer(): McpServer {
   registerGetSalesSummary(server);
   registerCreateOrder(server);
 
-  // Company admin.
+  // The company: which ones the user is in, its settings, and its people.
+  // The admin-only ones check the role themselves.
+  registerListMyCompanies(server);
+  registerGetCompanySettings(server);
+  registerUpdateCompanySettings(server);
   registerListCompanyMembers(server);
+  registerInviteMember(server);
+  registerRemoveMember(server);
 
   return server;
 }

@@ -32,3 +32,14 @@ export function storageError(tool: string, error: unknown, retry = "Try the same
       "If it fails again, tell the user the sales data service is having trouble.",
   );
 }
+
+// For a member calling an admin-only tool. The role was read from the member
+// table on this very request, so retrying can't help: the model is told not
+// to, and to send the user to an admin. Every admin tool uses this one
+// wording, starting "403 Forbidden:", so clients and tests can rely on it.
+export function forbidden(action: string): ToolError {
+  return toolError(
+    `403 Forbidden: only company admins can ${action}, and you are a member. ` +
+      "Do not retry. Tell the user to ask one of their company's admins.",
+  );
+}

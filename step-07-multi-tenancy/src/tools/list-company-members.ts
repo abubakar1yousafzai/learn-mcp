@@ -3,7 +3,7 @@ import { z } from "zod";
 import { errorForLog } from "../db/log-error";
 import { getAuth } from "../auth/auth";
 import { tenantOf, toRole } from "../tenant/context";
-import { toolError } from "./errors";
+import { forbidden, toolError } from "./errors";
 
 // At most this many members in one answer, so a big company can't flood the
 // model's context. The answer says when there were more.
@@ -51,12 +51,7 @@ export function registerListCompanyMembers(server: McpServer): void {
 
       // The role was read from the member table for this very request, so a
       // demoted admin loses access on their next call.
-      if (tenant.role !== "admin") {
-        return toolError(
-          "403 Forbidden: only company admins can list company members, and you are a member. " +
-            "Do not retry. Tell the user to ask one of their company's admins.",
-        );
-      }
+      if (tenant.role !== "admin") return forbidden("list company members");
 
       let members: z.infer<typeof memberSchema>[];
       let truncated: boolean;

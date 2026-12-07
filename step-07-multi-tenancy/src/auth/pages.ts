@@ -3,6 +3,8 @@
 //   /select-company  choose which company this connection is for (only shown
 //                    when the user belongs to more than one)
 //   /consent         allow or deny the AI app access
+// and one more, outside that flow:
+//   /accept-invitation  accept or decline an invitation from invite_member
 //
 // Better Auth's /oauth2/authorize sends the browser to each page with a
 // signed copy of the OAuth request in the query string. Each page passes it
@@ -224,6 +226,81 @@ function consentPage(): Response {
   );
 }
 
+// Where an invited person accepts. invite_member gives the admin a link to
+// /accept-invitation?id=<invitation id>; no email is sent.
+//
+// The page itself only reads. Signing in, accepting and declining are Better
+// Auth's own endpoints, called with this browser's session cookie, and
+// Better Auth does the checks: the invitation is pending and unexpired, the
+// signed-in user's email is the invited one, and that email is verified
+// (requireEmailVerificationOnInvitation in create-auth.ts). The page never
+// decides anything; it shows Better Auth's answer.
+function acceptInvitationPage(): Response {
+  return page(
+    "Join a company",
+    `<h1>Join a company on Stockroom</h1>
+<div id="signed-out" hidden>
+  <p>Sign in with the email address the invitation was sent to.</p>
+  <form id="sign-in">
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="email" required>
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" minlength="8" required>
+    <button type="submit">Sign in</button>
+  </form>
+</div>
+<div id="invitation" hidden>
+  <p>You are invited to join <strong id="company"></strong> as <strong id="role"></strong>.</p>
+  <p class="muted">Invited address: <code id="invited-email"></code></p>
+  <button id="accept">Accept</button> <button id="decline">Decline</button>
+</div>
+<p id="done" hidden></p>
+<p class="muted">Only the person the invitation is for can accept it, signed in with that email address, and the address must be verified.</p>`,
+    `
+  const invitationId = new URLSearchParams(location.search).get("id") || "";
+  const show = (id) => { document.getElementById(id).hidden = false; };
+  async function load() {
+    if (!invitationId) { errorBox.textContent = "This link has no invitation in it. Ask your admin for a new one."; return; }
+    const session = await fetch("/api/auth/get-session", { headers: { accept: "application/json" } });
+    const signedIn = session.ok && (await session.json().catch(() => null));
+    if (!signedIn) { show("signed-out"); return; }
+    const res = await fetch("/api/auth/organization/get-invitation?id=" + encodeURIComponent(invitationId), { headers: { accept: "application/json" } });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { errorBox.textContent = data.message || "This invitation can't be shown."; return; }
+    document.getElementById("company").textContent = data.organizationName;
+    document.getElementById("role").textContent = data.role || "member";
+    document.getElementById("invited-email").textContent = data.email;
+    show("invitation");
+  }
+  document.getElementById("sign-in").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const result = await post("/api/auth/sign-in/email", {
+      email: document.getElementById("email").value,
+      password: document.getElementById("password").value,
+    });
+    if (!result.ok) { go(result); return; }
+    document.getElementById("signed-out").hidden = true;
+    errorBox.textContent = "";
+    load();
+  });
+  async function answer(path, message) {
+    const result = await post(path, { invitationId });
+    if (!result.ok) { go(result); return; }
+    document.getElementById("invitation").hidden = true;
+    const done = document.getElementById("done");
+    done.textContent = message;
+    done.hidden = false;
+  }
+  document.getElementById("accept").addEventListener("click", () =>
+    answer("/api/auth/organization/accept-invitation",
+      "You joined the company. To use it in Claude or ChatGPT, connect Stockroom again and choose it when asked."));
+  document.getElementById("decline").addEventListener("click", () =>
+    answer("/api/auth/organization/reject-invitation", "You declined the invitation."));
+  load();
+`,
+  );
+}
+
 // Returns the page for this path, or undefined if it isn't one of ours.
 export function authPage(pathname: string): Response | undefined {
   switch (pathname) {
@@ -233,6 +310,8 @@ export function authPage(pathname: string): Response | undefined {
       return selectCompanyPage();
     case "/consent":
       return consentPage();
+    case "/accept-invitation":
+      return acceptInvitationPage();
     default:
       return undefined;
   }

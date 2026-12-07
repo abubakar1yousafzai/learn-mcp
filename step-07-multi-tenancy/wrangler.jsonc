@@ -51,6 +51,18 @@
       "id": "0103e6b6e31844498f964eb17f834f45"
     }
   ],
+  // A cache of each company's settings (the source of truth is Neon's
+  // company_settings table). Keys always come from tenantKey(), e.g.
+  // org:<orgId>:settings, so two companies can never share an entry. Entries
+  // live 60 seconds and are deleted when an admin changes the settings.
+  // Created with
+  //   npx wrangler kv namespace create learn-mcp-step-07-config
+  "kv_namespaces": [
+    {
+      "binding": "CONFIG_CACHE",
+      "id": "d1eec09ea37e463e8d6fa5d634818ab9"
+    }
+  ],
   // Better Auth's database: users, sessions, companies, members and OAuth
   // clients and tokens. Auth data only; business data is in Neon. Created with
   //   npx wrangler d1 create learn-mcp-step-07-auth

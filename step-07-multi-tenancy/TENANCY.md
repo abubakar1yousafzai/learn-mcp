@@ -157,6 +157,86 @@ It rides in `authInfo.extra.tenant`, and handlers read it with
   tests too: a temporary branch of the dedicated project, made and deleted
   per run like the shared one.
 
-## 7. Cross-tenant test results
+## 7. Company settings, members and invitations (prompt 5)
+
+### Settings
+
+- `get_company_settings` (any member) and `update_company_settings` (admins
+  only): currency, fiscal year start month, large-sale threshold.
+- The truth is Neon's `company_settings` table (migration 0009): one row per
+  company, row-level security forced, in the company's own database, so an
+  enterprise company's settings never sit in the shared database.
+- There is no shared default. A company that never saved settings has no
+  row, and the tool says "no settings yet" rather than inventing values
+  (book 19.11). The first save needs all three fields.
+- Workers KV (`CONFIG_CACHE`) keeps a copy under `tenantKey(ctx, "settings")`,
+  that is `org:<orgId>:settings`, for 60 seconds. The cached value also
+  carries its `orgId`, and a value for another company is ignored, so even a
+  misfiled entry can't be shown to the wrong company (a mutation test that
+  dropped the company from the key was stopped by this second check).
+- An update deletes the cached copy after its transaction commits. Two gaps
+  remain, both bounded by the 60-second lifetime: a read that fetched the
+  old row just before the commit can put it back in the cache, and KV can
+  take up to about a minute to show the delete in other locations.
+- If KV fails, reads fall back to Neon; the tool never fails because of
+  the cache.
+
+### Members
+
+- `list_my_companies` lists the user's own memberships and marks the one
+  this connection is for. It switches nothing: the user reconnects and picks
+  another company on `/select-company`.
+- `invite_member` and `remove_member` are admin-only. Better Auth's own
+  organization endpoints want a signed-in browser session, not the
+  connector's OAuth token, so these tools write through Better Auth's
+  database adapter, for the company in the tenant context only, and check
+  the caller's role themselves (read from the member table on this request).
+- People are named by email, never by user id, and `remove_member` gives the
+  same answer for an unknown email and for someone outside the company, so
+  it can't be used to find out who has an account.
+- `remove_member` deletes the membership, so the person's next `/mcp` call
+  for this company gets 403 even though their access token has not expired.
+  It also deletes their refresh tokens, access tokens and consent for this
+  company only, so their client can't quietly get a new token for it (book
+  18.14). Their account and their other companies are untouched.
+- An admin can't remove themselves, so a company always keeps the admin who
+  is acting.
+
+### Invitations without email (the limit)
+
+The server sends no email. So:
+
+1. `invite_member` stores a pending invitation (48 hours) and returns a link,
+   `/accept-invitation?id=...`. The admin sends it to the person themselves.
+2. On that page the person signs in, and Better Auth accepts **only for a
+   signed-in user whose email is the invited one and is verified**
+   (`requireEmailVerificationOnInvitation: true` in
+   `src/auth/create-auth.ts`, on top of Better Auth's own email match). A
+   forwarded or leaked link is useless to anyone else.
+3. Nothing in this step can verify an email:
+   - email-and-password accounts are never verified, because verifying one
+     needs an email to be sent;
+   - SSO accounts are not verified either: the SSO plugin marks an email
+     verified only with its `trustEmailVerified` option, which is off.
+
+So **today no one can accept an invitation unless an operator marks their
+email verified by hand** in the auth database, for example for a test
+account:
+
+```
+npx wrangler d1 execute AUTH_DB --remote --command "update \"user\" set emailVerified = 1 where email = 'person@example.com'"
+```
+
+That is a deliberate operator action for testing, not a product path. The
+real fixes, for later: an email service, so Better Auth can send
+verification emails; or `trustEmailVerified` for identity providers whose
+domain the company has verified (the optional SSO prompt is the place to
+decide that).
+
+Also not built: listing or cancelling pending invitations, changing a
+member's role by tool, and a guard against two admins removing each other
+at the same moment (which could leave a company with no admin).
+
+## 8. Cross-tenant test results
 
 To be filled in after the cross-tenant suite (prompt 7).
