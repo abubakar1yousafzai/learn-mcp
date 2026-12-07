@@ -1,4 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/server";
+import { registerAddPolicyDocument } from "./tools/add-policy-document";
 import { registerAnswerBusinessQuestion } from "./tools/answer-business-question";
 import { registerCompareDesigns } from "./tools/compare-designs";
 import { registerCreateOrder } from "./tools/create-order";
@@ -36,6 +37,7 @@ export function createServer(): McpServer {
   // cited, or an honest "not covered".
   registerSearchSalesPolicy(server);
   registerFindProducts(server);
+  registerAddPolicyDocument(server); // admins only
 
   // The company: which ones the user is in, its settings, and its people.
   // The admin-only ones check the role themselves.

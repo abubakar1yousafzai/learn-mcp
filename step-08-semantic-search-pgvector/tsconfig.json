@@ -16,5 +16,5 @@
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true
   },
-  "include": ["src/**/*.ts", "db/**/*.ts", "scripts/**/*.ts", "worker-configuration.d.ts"]
+  "include": ["src/**/*.ts", "db/**/*.ts", "scripts/**/*.ts", "evals/**/*.ts", "worker-configuration.d.ts"]
 }

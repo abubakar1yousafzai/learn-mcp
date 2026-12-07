@@ -15,6 +15,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { TEST_MODEL, testEmbed } from "../../src/ai/test-embedder";
 import { toPgVector } from "../../src/ai/vectors";
 import { withDb } from "../../src/db/client";
+import { mergeProducts, type ProductCandidate, wordQuery } from "../../src/policies/search";
 import { signUpAndGetToken, type TestUser } from "../auth-helpers";
 import { withEnterpriseOwnerDb, withOwnerDb } from "../owner-db";
 import { type Pair, POLICY_RULES, tool, twoCompanies } from "./fixtures";
@@ -186,6 +187,21 @@ describe("find_products", () => {
     expect(first.similarity).toBeGreaterThanOrEqual(result.structuredContent.threshold);
   });
 
+  it("finds a product by a code in its name, by words (hybrid search)", async () => {
+    // Sample product 14 is "Shipping Labels 4x6 (250)". Its description says
+    // "4 by 6 inch", and names aren't embedded, so only search by words can
+    // match the code. (It has no embedding here at all.)
+    const result = await tool(pair.a.admin, "find_products", { looking_for: "Do we stock 4x6?" });
+    expect(result.structuredContent.abstained).toBe(false);
+    expect(result.structuredContent.products[0]).toMatchObject({ product_id: 14, name: "Shipping Labels 4x6 (250)", matched_by: ["words"] });
+    expect(result.content[0].text).toContain("matched by words");
+  });
+
+  it("says why each product matched: meaning, words or both", async () => {
+    const result = await tool(pair.a.admin, "find_products", { looking_for: "something to keep vaccines cold" });
+    expect(result.structuredContent.products[0].matched_by).toEqual(["meaning", "words"]);
+  });
+
   it("abstains when nothing in the catalogue fits", async () => {
     const result = await tool(pair.a.admin, "find_products", { looking_for: "a song about the ocean at night" });
     expect(result.structuredContent).toMatchObject({ abstained: true, products: [] });
@@ -195,6 +211,47 @@ describe("find_products", () => {
     const result = await tool(loner, "find_products", { looking_for: "something for spills" });
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toMatch(/npm run embed/);
+  });
+});
+
+describe("merging search by meaning and by words", () => {
+  const candidate = (id: number, similarity: number | null, meaning: number | null, words: number | null): ProductCandidate => ({
+    product_id: id,
+    name: `P${id}`,
+    category: "C",
+    list_price: 1,
+    description: "d",
+    similarity,
+    meaning_place: meaning,
+    word_place: words,
+  });
+
+  it("offers word matches and meaning matches above the threshold, best fused score first", () => {
+    const merged = mergeProducts(
+      [
+        candidate(1, 0.9, 1, null), // meaning only, close: offered
+        candidate(2, 0.45, 2, 1), // below the threshold, but a word matched: offered
+        candidate(3, 0.4, 3, null), // meaning only, below the threshold: not offered
+        candidate(4, null, null, 2), // words only, not embedded: offered
+      ],
+      0.5,
+      10,
+    );
+    // 2 is in both lists (1/62 + 1/61), so it beats 1 (1/61) and 4 (1/62).
+    expect(merged.map((p) => [p.product_id, p.matched_by])).toEqual([
+      [2, ["words"]],
+      [1, ["meaning"]],
+      [4, ["words"]],
+    ]);
+    expect(mergeProducts([candidate(3, 0.4, 1, null)], 0.5, 10)).toEqual([]);
+    expect(mergeProducts([candidate(1, 0.9, 1, 1), candidate(2, 0.9, 2, 2)], 0.5, 1)).toHaveLength(1);
+  });
+
+  it("turns the user's text into a safe OR query of words", () => {
+    expect(wordQuery("Do we stock 4x6?")).toBe("do | we | stock | 4x6");
+    // Nothing that could be tsquery syntax survives.
+    expect(wordQuery("tape' & !(48mm) | :*")).toBe("tape | 48mm");
+    expect(wordQuery("?!")).toBe("");
   });
 });
 

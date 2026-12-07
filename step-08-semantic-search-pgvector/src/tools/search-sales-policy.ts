@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { embed } from "../ai/embed";
 import { forTenant } from "../db/tenant";
-import { type PassageHit, searchPolicies, thresholdFor } from "../policies/search";
+import { aboveThreshold, type PassageHit, searchPolicies, thresholdFor } from "../policies/search";
 import { tenantOf } from "../tenant/context";
 import { embeddingError, storageError, toolError } from "./errors";
 
@@ -96,7 +96,7 @@ export function registerSearchSalesPolicy(server: McpServer): void {
       }
 
       const threshold = thresholdFor(model);
-      const passages = search.status === "found" ? search.hits.filter((hit) => hit.similarity >= threshold) : [];
+      const passages = search.status === "found" ? aboveThreshold(search.hits, threshold) : [];
       const abstained = passages.length === 0;
       const message = abstained
         ? search.status === "no_policies"

@@ -1,0 +1,8 @@
+{
+  "about": "Three product-code questions (book lesson 19.14: codes are where search by meaning is weakest). Each names a product only by the code in its name, as a customer reading it off a box would. 'expect' is the product_id in the sample catalogue. Run by npm run eval:product-codes, which compares search by meaning, search by words and both merged (hybrid).",
+  "questions": [
+    { "id": "p1", "question": "Do we stock 4x6?", "expect": 14 },
+    { "id": "p2", "question": "What does the 48mm cost?", "expect": 10 },
+    { "id": "p3", "question": "Is 750ml available?", "expect": 15 }
+  ]
+}

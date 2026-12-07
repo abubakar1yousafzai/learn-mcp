@@ -28,9 +28,11 @@ export const TEST_MODEL = "test-lexicon-v1";
 const CONCEPTS: string[][] = [
   ["discount", "off", "reduction", "markdown", "cheaper", "deal", "percent", "%"],
   ["return", "refund", "money", "exchange", "back", "restocking"],
-  ["credit", "terms", "net", "invoice", "pay", "payment", "paid", "unpaid", "due", "owe", "late", "interest"],
+  ["credit", "terms", "net", "invoice", "bill", "pay", "payment", "paid", "unpaid", "due", "overdue", "owe", "late", "interest"],
   ["approval", "approve", "approved", "manager", "sign", "permission", "authorise", "authorize", "owner"],
-  ["new", "first", "first-time"],
+  // Not "new": it is in too many sentences ("a new forklift driver") to
+  // mean "a new customer" on its own.
+  ["first", "first-time"],
   ["opened", "unopened", "sealed", "used", "packaging"],
   ["damaged", "broken", "faulty", "defective", "wrong"],
   ["cold", "refrigerated", "fridge", "freezer", "chilled", "vaccine", "temperature", "frozen"],

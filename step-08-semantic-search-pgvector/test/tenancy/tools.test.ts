@@ -141,6 +141,21 @@ const ATTEMPTS: Record<string, Attempt> = {
     }
   },
 
+  add_policy_document: async (attacker, victim) => {
+    // The attacker replaces "sales-policy", the id the victim's document also
+    // has. Only the attacker's own document changes: the victim's rules are
+    // still found, word for word, by the victim.
+    const ownRules = POLICY_RULES[attacker.label].map(([, rule], index) => `${index + 1}. ${rule}`);
+    const text = [`# ${attacker.marker} Sales policy`, "Owner: test", "", ...ownRules].join("\n");
+    const result = await noTrace(attacker, victim, "add_policy_document", { document_id: "sales-policy", title: `${attacker.marker} Sales policy`, text });
+    expect(result.isError, JSON.stringify(result)).not.toBe(true);
+    expect(result.structuredContent).toMatchObject({ replaced: true, passages: ownRules.length });
+    for (const [, rule] of POLICY_RULES[victim.label]) {
+      const theirs = await tool(victim.admin, "search_sales_policy", { question: rule });
+      expect(theirs.structuredContent.passages[0]?.content, rule).toBe(rule);
+    }
+  },
+
   list_my_companies: async (attacker, victim) => {
     const result = await noTrace(attacker, victim, "list_my_companies", {});
     expect(result.structuredContent.companies.filter((c: { current: boolean }) => c.current)).toHaveLength(1);
