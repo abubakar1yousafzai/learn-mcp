@@ -41,7 +41,7 @@ export class Browser {
 
 // Where Better Auth sent us next: a 3xx Location, or { url } when it answers
 // a fetch with JSON instead of a redirect.
-async function nextUrl(res: Response): Promise<URL> {
+export async function nextUrl(res: Response): Promise<URL> {
   const location = res.headers.get("location");
   if (location) return new URL(location, BASE);
   const body: { url?: string } = await res.json();
@@ -59,12 +59,12 @@ function base64url(bytes: ArrayBuffer | Uint8Array): string {
 let counter = 0;
 const PASSWORD = "password-for-tests";
 
-type Started = { clientId: string; verifier: string; signInPage: URL };
+export type Started = { clientId: string; verifier: string; signInPage: URL };
 
 // 1-2. A client registers (DCR, our fallback path) and sends the browser to
 // /oauth2/authorize with PKCE, for our /mcp resource. Better Auth answers
 // with our /sign-in page and the signed OAuth query.
-async function startAuthorization(browser: Browser): Promise<Started> {
+export async function startAuthorization(browser: Browser): Promise<Started> {
   const registered = await browser.postJson("/api/auth/oauth2/register", {
     client_name: "vitest",
     redirect_uris: [REDIRECT_URI],
@@ -92,7 +92,7 @@ async function startAuthorization(browser: Browser): Promise<Started> {
 
 // 4-5. Allow on /consent, then swap the code for tokens, as the client's
 // back end does.
-async function consentAndGetToken(browser: Browser, started: Started, consentPage: URL): Promise<{ token: string; claims: any }> { // any: decoded JWT payload
+export async function consentAndGetToken(browser: Browser, started: Started, consentPage: URL): Promise<{ token: string; claims: any }> { // any: decoded JWT payload
   const consented = await browser.postJson("/api/auth/oauth2/consent", {
     accept: true,
     oauth_query: consentPage.search.slice(1),
@@ -119,9 +119,8 @@ async function consentAndGetToken(browser: Browser, started: Started, consentPag
 
 // Signs up a brand-new user (who gets a personal company, as admin) and
 // returns an access token for /mcp.
-export async function signUpAndGetToken(name = "Test User"): Promise<TestUser> {
+export async function signUpAndGetToken(name = "Test User", email = `user${Date.now()}${counter++}@example.com`): Promise<TestUser> {
   const browser = new Browser();
-  const email = `user${Date.now()}${counter++}@example.com`;
   const started = await startAuthorization(browser);
 
   // 3. Sign up on our /sign-in page, passing the signed query back.

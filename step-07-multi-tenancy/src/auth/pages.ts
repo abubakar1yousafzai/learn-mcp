@@ -162,12 +162,17 @@ function selectCompanyPage(): Response {
   (async () => {
     const res = await fetch("/api/auth/organization/list", { headers: { accept: "application/json" } });
     const companies = res.ok ? await res.json() : [];
+    // The session's company is ticked: after a company sign-in (SSO) it is
+    // the company whose identity provider was used.
+    const sessionRes = await fetch("/api/auth/get-session", { headers: { accept: "application/json" } });
+    const active = sessionRes.ok ? ((await sessionRes.json().catch(() => null)) || {}).session?.activeOrganizationId : null;
+    const preferred = companies.some((c) => c.id === active) ? active : companies[0]?.id;
     const box = document.getElementById("companies");
     box.textContent = "";
-    companies.forEach((company, i) => {
+    companies.forEach((company) => {
       const label = document.createElement("label");
       const radio = document.createElement("input");
-      radio.type = "radio"; radio.name = "company"; radio.value = company.id; radio.checked = i === 0;
+      radio.type = "radio"; radio.name = "company"; radio.value = company.id; radio.checked = company.id === preferred;
       label.append(radio, " ", company.name);
       box.append(label);
     });

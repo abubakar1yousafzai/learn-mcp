@@ -213,30 +213,120 @@ The server sends no email. So:
    (`requireEmailVerificationOnInvitation: true` in
    `src/auth/create-auth.ts`, on top of Better Auth's own email match). A
    forwarded or leaked link is useless to anyone else.
-3. Nothing in this step can verify an email:
-   - email-and-password accounts are never verified, because verifying one
-     needs an email to be sent;
-   - SSO accounts are not verified either: the SSO plugin marks an email
-     verified only with its `trustEmailVerified` option, which is off.
+3. Who has a verified email:
+   - accounts created through a company's identity provider (SSO, section
+     8): the IdP vouches for the address (`trustEmailVerified`), and only for
+     addresses on the company's verified domain. These people can accept.
+   - email-and-password accounts: never, because verifying one needs an
+     email to be sent. They can't accept an invitation.
 
-So **today no one can accept an invitation unless an operator marks their
-email verified by hand** in the auth database, for example for a test
-account:
+For a password account, an operator can mark the email verified by hand in
+the auth database, for example for a test account:
 
 ```
 npx wrangler d1 execute AUTH_DB --remote --command "update \"user\" set emailVerified = 1 where email = 'person@example.com'"
 ```
 
 That is a deliberate operator action for testing, not a product path. The
-real fixes, for later: an email service, so Better Auth can send
-verification emails; or `trustEmailVerified` for identity providers whose
-domain the company has verified (the optional SSO prompt is the place to
-decide that).
+real fix, for later, is an email service, so Better Auth can send
+verification emails.
 
 Also not built: listing or cancelling pending invitations, changing a
 member's role by tool, and a guard against two admins removing each other
 at the same moment (which could leave a company with no admin).
 
-## 8. Cross-tenant test results
+## 8. Company sign-in (SSO), linked to the company (prompt 6)
+
+A company links its own OIDC identity provider (Okta, Entra ID, Google
+Workspace...) to its organization, and its staff who sign in through it land
+in that company as `member`.
+
+### How a company sets it up
+
+1. Stockroom approves the IdP's origin (`SSO_IDP_ORIGINS` in
+   `wrangler.jsonc`, an operator decision, then deploy).
+2. The company's admin, signed in, calls `POST /api/auth/sso/register` with
+   `organizationId` (their company; the server refuses a provider linked to
+   no company, and a non-admin gets 403), `domain` (their email domain) and
+   the IdP's endpoints.
+3. The admin publishes the DNS TXT record and calls
+   `/api/auth/sso/verify-domain`. Until then nobody can sign in through it.
+
+### What happens when someone signs in through it
+
+On `/sign-in` they type their work email under "Sign in with your company".
+Better Auth finds the provider by the email's domain, sends them to the IdP,
+checks the ID token it returns (issuer, audience, signature against the
+IdP's JWKS), then:
+
+1. **The email must be on the company's verified domain**
+   (`assertSsoEmailInDomain` in `src/auth/create-auth.ts`). An IdP that
+   vouches for `someone@gmail.com` is refused with
+   `SSO_EMAIL_OUTSIDE_COMPANY_DOMAIN` and no account is made.
+2. **The account:** a new person gets an account with no personal company;
+   someone who signed in before through this IdP gets the same account. An
+   existing password account with the same email is linked only if its own
+   email is verified; otherwise Better Auth refuses ("account not linked"),
+   so an IdP can't take over an account someone else created.
+3. **The company:** the SSO plugin adds them to the provider's company as
+   `member` (`organizationProvisioning.defaultRole`; no IdP group ever maps
+   to admin). The new session's company is set to that company.
+4. **The connection:** someone in one company goes straight to consent, and
+   the access token's `org_id` is that company. From here it is the same as
+   any other connection: the tenant module re-reads membership and role on
+   every call, and the tenant router sends the company to its shared or
+   dedicated database. The IdP's own tokens never reach `/mcp`.
+
+### How this differs from step 4
+
+| | Step 4 | Step 7 |
+|---|---|---|
+| Provider linked to a company | Yes, `organizationId` required | Same |
+| Which company the connection speaks for | `org_id` in the token; membership and role re-read on every call (`resolveCaller`); one database for everyone | Same, resolved once into the tenant context with the company's tier and database, so an SSO company on the enterprise tier lands in its own database |
+| Company chosen after SSO | The session's first company, whichever that was | The company whose IdP was used, ticked on the picker |
+| Email the IdP vouches for | Ignored (never verified) | Trusted (`trustEmailVerified`), but only on the company's verified domain |
+| Accepting an invitation to another company | Not possible (invitations came in step 7) | Possible for SSO staff, because their email is verified |
+| Tested | Up to the redirect to the IdP; "not tested end to end (needs a real IdP)" | End to end against a test IdP (`test/mock-idp.ts`): ID token, account, membership, consent, token, `/mcp` |
+| Removing someone | Removed from the member table | Same, plus their tokens for that company, and the admin is warned that the IdP can add them back (below) |
+
+### Someone in two companies
+
+A person can belong to the company whose IdP they use and to others: an
+existing account they linked (once its email was verified), or another
+company that invited them (their SSO email is verified, so they can accept).
+
+- **Every sign-in through Acme's IdP asks which company**, because they have
+  more than one, with **Acme ticked**. Continue, and the connection is for
+  Acme.
+- **They may pick the other company instead.** The IdP proved who they are,
+  and they are a member there too, so it isn't a security boundary; it is
+  their choice, made on Stockroom's page, never by a tool.
+- **Each connection still speaks for exactly one company** for its whole
+  life (`org_id` in the token, consent stored per company). Changing company
+  means connecting again.
+- **Roles are per company.** Sara can be a member at Acme and an admin
+  somewhere else; the role comes from that company's member row on every
+  call.
+- **Not built: "SSO only" for a company.** Today an Acme member who also has
+  a password could reach Acme without the IdP. A company that requires its
+  IdP would need a rule that its connections come only from SSO sign-ins.
+
+### The IdP decides who comes back
+
+`remove_member` ends a person's access at once (their next call gets 403,
+and their tokens for that company are deleted). But the SSO plugin adds
+anyone the IdP signs in back as `member`, so the next sign-in through the
+IdP undoes the removal. A tested fact, not a bug: for an SSO company the IdP
+is the list of staff. So `remove_member` says so
+(`rejoins_through_sso: true`) and tells the admin to remove the person in the
+IdP too. The full fix is SCIM provisioning, or a block list, for later.
+
+### Still not tested live
+
+No real IdP is approved (`SSO_IDP_ORIGINS` is empty in `wrangler.jsonc`), so
+none of this has run against Okta or Entra ID, and domain verification has
+not been run against real DNS.
+
+## 9. Cross-tenant test results
 
 To be filled in after the cross-tenant suite (prompt 7).

@@ -55,10 +55,40 @@ function originOf(url: string): string | undefined {
   }
 }
 
-// SSO sign-ins arrive at these Better Auth paths (OIDC callback, SAML ACS).
+// SSO sign-ins arrive at these Better Auth routes (OIDC callback, SAML ACS),
+// e.g. /sso/callback/:providerId. A hook's ctx.path is the route pattern;
+// the provider's id is in ctx.params.
 function isSsoSignIn(path: string | undefined): boolean {
   return path?.startsWith("/sso/callback") === true || path?.startsWith("/sso/saml2/sp/acs") === true;
 }
+
+type HookContext = { path?: string; params?: Record<string, unknown> } | null | undefined;
+
+function ssoProviderIdIn(ctx: HookContext): string | undefined {
+  const id = ctx?.params?.providerId;
+  return typeof id === "string" && id !== "" ? id : undefined;
+}
+
+// True when the email's domain is one of the provider's domains (a
+// comma-separated list) or a subdomain of one, the same rule the SSO plugin
+// uses to send someone to that provider in the first place.
+export function emailInDomains(email: string, domains: string): boolean {
+  const emailDomain = email.split("@")[1]?.trim().toLowerCase();
+  if (!emailDomain) return false;
+  return domains
+    .split(",")
+    .map((d) => d.trim().toLowerCase())
+    .filter(Boolean)
+    .some((d) => emailDomain === d || emailDomain.endsWith(`.${d}`));
+}
+
+type SsoProviderRow = { providerId: string; domain: string; organizationId: string | null };
+
+const OUTSIDE_DOMAIN = (email: string) =>
+  new APIError("FORBIDDEN", {
+    code: "SSO_EMAIL_OUTSIDE_COMPANY_DOMAIN",
+    message: `Your company's sign-in vouched for ${email}, which isn't on the company's verified email domain, so Stockroom refused it.`,
+  });
 
 // Builds the one Better Auth instance this Worker uses. It is both:
 // - the OAuth authorization server Claude and ChatGPT sign users in with, and
@@ -93,6 +123,30 @@ export function createAuth(config: AuthConfig) {
     const active = session.activeOrganizationId;
     if (typeof active === "string" && companies.includes(active)) return active;
     return companies.length === 1 ? companies[0] : undefined;
+  }
+
+  // The company identity provider an SSO sign-in is coming through, from
+  // the callback route's providerId. undefined if the path names none we know.
+  async function ssoProviderFor(hookCtx: HookContext): Promise<SsoProviderRow | undefined> {
+    const providerId = ssoProviderIdIn(hookCtx);
+    if (!providerId) return undefined;
+    const ctx = await auth.$context;
+    const row = await ctx.adapter.findOne<SsoProviderRow>({
+      model: "ssoProvider",
+      where: [{ field: "providerId", value: providerId }],
+    });
+    return row ?? undefined;
+  }
+
+  // A company's IdP speaks only for its own staff: the email it signs in
+  // must be on the domain the company proved it owns (DNS). We trust the
+  // IdP's email_verified claim (trustEmailVerified below), so without this
+  // an IdP could vouch for, say, someone@gmail.com and that account could
+  // then accept invitations meant for that address.
+  async function assertSsoEmailInDomain(hookCtx: HookContext, email: string): Promise<SsoProviderRow> {
+    const provider = await ssoProviderFor(hookCtx);
+    if (!provider || !emailInDomains(email, provider.domain)) throw OUTSIDE_DOMAIN(email);
+    return provider;
   }
 
   const auth = betterAuth({
@@ -147,6 +201,11 @@ export function createAuth(config: AuthConfig) {
     databaseHooks: {
       user: {
         create: {
+          // A first SSO sign-in creates the user: only for an email on the
+          // IdP company's verified domain (see assertSsoEmailInDomain).
+          before: async (user, ctx) => {
+            if (isSsoSignIn(ctx?.path)) await assertSsoEmailInDomain(ctx, user.email);
+          },
           // Every user belongs to a company. On first sign-up we create a
           // personal one and make them its admin (creatorRole below). Staff
           // signing in through their company's SSO for the first time are
@@ -166,9 +225,22 @@ export function createAuth(config: AuthConfig) {
       },
       session: {
         create: {
-          // A new session starts with the user's first company selected, so
-          // someone in only one company is never asked to choose.
-          before: async (session) => {
+          // A new session starts with a company selected:
+          // - signed in through a company's IdP (SSO): that company. Staff
+          //   land in the company whose IdP they used. The SSO plugin adds
+          //   them as member right after this, so on a first sign-in the
+          //   membership doesn't exist yet; chosenCompany() checks it later.
+          // - otherwise: the user's first company, so someone in only one
+          //   company is never asked to choose.
+          // Someone in several companies is still asked (postLogin below),
+          // with this one ticked.
+          before: async (session, ctx) => {
+            if (isSsoSignIn(ctx?.path)) {
+              const ownerCtx = await auth.$context;
+              const user = await ownerCtx.internalAdapter.findUserById(session.userId);
+              const provider = await assertSsoEmailInDomain(ctx, user?.email ?? "");
+              return { data: { ...session, activeOrganizationId: provider.organizationId } };
+            }
             const [first] = await companiesOf(session.userId);
             return { data: { ...session, activeOrganizationId: first ?? null } };
           },
@@ -186,8 +258,8 @@ export function createAuth(config: AuthConfig) {
       // Auth refuse to show, accept or reject an invitation for a signed-in
       // user whose email isn't verified, on top of its own check that the
       // email matches. Email-and-password accounts aren't verified in this
-      // step (no email service), so today only accounts whose email an
-      // identity provider vouched for can accept (TENANCY.md).
+      // step (no email service), so only accounts whose email a company's
+      // identity provider vouched for can accept (TENANCY.md, section 7).
       organization({ creatorRole: "admin", requireEmailVerificationOnInvitation: true }),
 
       // Signs the OAuth access tokens as JWTs and publishes the public keys
@@ -273,6 +345,13 @@ export function createAuth(config: AuthConfig) {
       // ours, issued by mcp() for /mcp. The IdP's own tokens never reach the
       // MCP server.
       sso({
+        // Believe the IdP's email_verified claim. Safe only together with
+        // the domain check above: a provider is linked to one company,
+        // approved by Stockroom (SSO_IDP_ORIGINS), its domain proven by DNS,
+        // and it may only sign in emails on that domain. This is what lets
+        // SSO staff accept an invitation to another company (TENANCY.md,
+        // section 8), since the server sends no verification email.
+        trustEmailVerified: true,
         organizationProvisioning: {
           // Never "admin", and no getRole mapping IdP groups to admin: that
           // would let whoever controls an IdP group manage this company and

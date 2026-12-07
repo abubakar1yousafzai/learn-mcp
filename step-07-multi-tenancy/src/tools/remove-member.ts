@@ -31,6 +31,9 @@ const inputSchema = z.object({
 const outputSchema = z.object({
   email: z.string(),
   removed: z.boolean().describe("True once the person is no longer in the company."),
+  rejoins_through_sso: z
+    .boolean()
+    .describe("True when the company signs staff in through its identity provider: the person must be removed there too."),
 });
 
 // One reply for "no such account" and "not in this company", so the tool
@@ -59,6 +62,7 @@ export function registerRemoveMember(server: McpServer): void {
       if (role !== "admin") return forbidden("remove people");
 
       const email = rawEmail.toLowerCase();
+      let rejoinsThroughSso = false;
       try {
         const db = (await getAuth().$context).adapter;
 
@@ -89,6 +93,13 @@ export function registerRemoveMember(server: McpServer): void {
         await db.deleteMany({ model: "oauthRefreshToken", where: theirsHere });
         await db.deleteMany({ model: "oauthAccessToken", where: theirsHere });
         await db.deleteMany({ model: "oauthConsent", where: theirsHere });
+
+        // A company that signs staff in through its own identity provider
+        // (SSO) has the IdP as its list of staff: the SSO plugin adds anyone
+        // the IdP signs in back as member. Stockroom can't stop that, so the
+        // admin is told to remove the person in the IdP as well.
+        rejoinsThroughSso =
+          (await db.findOne({ model: "ssoProvider", where: [{ field: "organizationId", value: orgId }] })) !== null;
       } catch (error) {
         console.error(JSON.stringify({ event: "tool_storage_error", tool: "remove_member", error: errorForLog(error) }));
         return toolError(
@@ -97,9 +108,13 @@ export function registerRemoveMember(server: McpServer): void {
         );
       }
 
+      const ssoNote = rejoinsThroughSso
+        ? " This company signs staff in through its identity provider (SSO): unless they are removed there too, " +
+          "their next sign-in through it adds them back as a member. Tell the user to remove them in the identity provider."
+        : "";
       return {
-        content: [{ type: "text", text: `Removed ${email} from this company. They lose access on their next request.` }],
-        structuredContent: { email, removed: true },
+        content: [{ type: "text", text: `Removed ${email} from this company. They lose access on their next request.${ssoNote}` }],
+        structuredContent: { email, removed: true, rejoins_through_sso: rejoinsThroughSso },
       };
     },
   );

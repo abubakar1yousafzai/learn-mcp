@@ -183,7 +183,7 @@ describe("working in the new company, and being removed from it", () => {
 
     const removed = await callTool(alice, "remove_member", { email: bob.email });
     expect(removed.isError, JSON.stringify(removed)).not.toBe(true);
-    expect(removed.structuredContent).toEqual({ email: bob.email, removed: true });
+    expect(removed.structuredContent).toEqual({ email: bob.email, removed: true, rejoins_through_sso: false });
 
     // Same, unexpired token: refused at once.
     expect(await listToolsStatus(bobAtAlice)).toBe(403);
