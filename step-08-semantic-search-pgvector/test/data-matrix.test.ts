@@ -271,8 +271,9 @@ describe("what row-level security doesn't cover (lesson 19.10)", () => {
   });
 
   // Not just the five above: any table a later migration adds with an
-  // org_id column (tenants in 0007, company_settings in 0009, and whatever
-  // comes next) must be guarded the same way, or this fails.
+  // org_id column (tenants in 0007, company_settings in 0009, the policy
+  // tables in 0010, and whatever comes next) must be guarded the same way,
+  // or this fails.
   it("every table with an org_id column has row-level security forced and the tenant_isolation policy", async () => {
     const { rows } = await withOwnerDb((db) =>
       db.query<{ name: string; enabled: boolean; forced: boolean; policy: boolean }>(
@@ -285,7 +286,8 @@ describe("what row-level security doesn't cover (lesson 19.10)", () => {
           order by c.relname`,
       ),
     );
-    expect(rows.map((row) => row.name)).toEqual(expect.arrayContaining([...TABLES, "company_settings", "tenants"]));
+    expect(rows.map((row) => row.name)).toEqual(expect.arrayContaining([...TABLES, "company_settings", "tenants", "policy_documents", "policy_passages"]),
+    );
     for (const row of rows) expect(row, row.name).toEqual({ name: row.name, enabled: true, forced: true, policy: true });
   });
 });

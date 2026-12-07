@@ -28,7 +28,7 @@ export const DEMO_ORG = "org_demo";
 const TABLES: { table: string; columns: string }[] = [
   { table: "categories", columns: "category_id int, name text" },
   { table: "customers", columns: "customer_id int, name text, email text, city text" },
-  { table: "products", columns: "product_id int, category_id int, name text, list_price numeric" },
+  { table: "products", columns: "product_id int, category_id int, name text, list_price numeric, description text" },
   { table: "orders", columns: "order_id int, order_no text, customer_id int, order_date date" },
   { table: "order_items", columns: "order_id int, product_id int, quantity int, unit_price numeric" },
 ];
