@@ -72,7 +72,18 @@ export type PolicySearch =
   | { status: "no_policies" }
   | { status: "stale"; models: string[] };
 
+// With an HNSW index (0011) Postgres may walk the graph first and filter by
+// company and model after: in a table shared by many companies, the nearest
+// 40 rows could all be someone else's, leaving fewer than LIMIT. pgvector's
+// iterative scan keeps walking until enough rows pass the filter. strict_order
+// keeps results in exact distance order. Set per transaction (true = local),
+// like the tenant. Harmless when the planner uses no index.
+async function iterativeScan(db: Client): Promise<void> {
+  await db.query("select set_config('hnsw.iterative_scan', 'strict_order', true)");
+}
+
 export async function searchPolicies(db: Client, orgId: string, embedding: number[], model: string): Promise<PolicySearch> {
+  await iterativeScan(db);
   const { rows } = await db.query<PassageHit>(POLICY_SEARCH_SQL, [orgId, toPgVector(embedding), model, POLICY_SEARCH_LIMIT]);
   if (rows.length > 0) return { status: "found", hits: rows };
   const other = await db.query<{ embedding_model: string }>(
@@ -156,6 +167,7 @@ export function wordQuery(text: string): string {
 }
 
 export async function searchProducts(db: Client, orgId: string, text: string, embedding: number[], model: string): Promise<ProductSearch> {
+  await iterativeScan(db);
   const { rows } = await db.query<ProductCandidate>(PRODUCT_SEARCH_SQL, [orgId, toPgVector(embedding), model, wordQuery(text), CANDIDATES]);
   if (!rows.some((row) => row.meaning_place !== null)) {
     // No product embedded with this model: say so, rather than quietly
