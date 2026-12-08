@@ -130,6 +130,10 @@ describe.each(directions)("every read tool, %s, with its WHERE clauses removed",
         for (const question of questions) {
           const args: Record<string, unknown> = { ...(question && { question }), ...(t.name === "get_sales_summary" && { group_by: "customer" }) };
           if (t.name === "list_orders") args.customer_id = victim.only.customer_id;
+          // The search tools take free text, not an enum: ask what the
+          // victim's marker passage and product answer, so a leak would show.
+          if (t.name === "search_sales_policy") args.question = "How big a discount can a salesperson give?";
+          if (t.name === "find_products") args.looking_for = "an insulated cold box for vaccines";
           const { status, message: answer } = await rpc(attacker.admin.token, "tools/call", { name: t.name, arguments: args }, t.name);
           expect(status, t.name).toBe(200);
           expectNoTraceOf(victim, answer, `${t.name} ${question ?? ""} without WHERE`);
@@ -142,5 +146,10 @@ describe.each(directions)("every read tool, %s, with its WHERE clauses removed",
     // The filters really were removed, from the tools' own queries.
     expect(stripped.some((sql) => /from orders o/.test(sql))).toBe(true);
     expect(stripped.length).toBeGreaterThan(5);
-  });
+    // ...including the search tools' queries, so they were really asked.
+    expect(stripped.some((sql) => /from policy_passages/.test(sql))).toBe(true);
+    expect(stripped.some((sql) => /description_embedding <=>/.test(sql))).toBe(true);
+    // One call per read tool and question, each a round trip to Neon: slow
+    // on a small CI runner, so this test gets more than the 60 s default.
+  }, 300_000);
 });

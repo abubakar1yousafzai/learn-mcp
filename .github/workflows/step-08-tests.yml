@@ -35,7 +35,9 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # A GitHub runner has 2 CPUs, so the suite takes 2 to 3 times as long
+    # as on a laptop (about 9 minutes there).
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: step-08-semantic-search-pgvector
