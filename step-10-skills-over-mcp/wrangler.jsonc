@@ -14,6 +14,16 @@
   "alias": {
     "zod/v4": "zod"
   },
+  // Skill files (src/skills/**/*.md) are bundled as plain strings, the way
+  // Wrangler's default rules already bundle the widgets' .html pages. A
+  // Worker has no filesystem, so this is how the skills travel with it.
+  "rules": [
+    {
+      "type": "Text",
+      "globs": ["**/*.md"],
+      "fallthrough": true
+    }
+  ],
   // Secrets the Worker needs, set with `wrangler secret put <NAME>` in
   // production and in .dev.vars locally. Never written here. Listing them
   // gives them types (`wrangler types`) and a warning when one is missing.

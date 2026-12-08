@@ -6,3 +6,8 @@
 # checksum) without anyone editing the SQL. Pinning .sql files to LF keeps
 # the checksum the same wherever the repo is cloned.
 *.sql text eol=lf
+
+# Skill files too: a client checks each skill file against a sha256 digest
+# of its bytes and asks the user to approve the skill again when it changes.
+# A CRLF checkout would change every digest without anyone editing the text.
+src/skills/**/*.md text eol=lf

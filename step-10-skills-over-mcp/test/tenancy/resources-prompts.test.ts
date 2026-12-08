@@ -3,11 +3,13 @@ import { expectNoTraceOf, type Pair, rpc, twoCompanies } from "./fixtures";
 
 // Resources and prompts. The notes resources of steps 2 to 4 lived in KV and
 // went when the server moved to Neon in step 5, and prompts stayed in step 3.
-// Since step 9 the only resources are the widget pages (ui://), which hold no
-// data: the data reaches a widget as a tool result, scoped by the tool. This
-// file proves that from the outside: both companies see the same pages, byte
-// for byte, with nothing of either company in them, and a URI or prompt name
-// guessed from the other company's ids reads nothing.
+// Since step 9 the resources are the widget pages (ui://), which hold no
+// data: the data reaches a widget as a tool result, scoped by the tool. Since
+// step 10 the shared skills' files (skill://) are resources too, and they
+// hold no company data either. This file proves that from the outside: both
+// companies see the same resources, byte for byte, with nothing of either
+// company in them, and a URI or prompt name guessed from the other company's
+// ids reads nothing.
 //
 // When a later step adds a resource or a prompt, the first tests fail, and
 // attempts for it belong here.
@@ -24,7 +26,7 @@ function expectNothingListed(message: any, key: string): void { // any: raw JSON
   else expect(message.result[key]).toEqual([]);
 }
 
-// The widget pages, as one company sees them: the list and every page read.
+// The resources, as one company sees them: the list and every one read.
 async function widgetPages(token: string): Promise<{ listed: unknown; pages: Record<string, string> }> {
   const listed = (await rpc(token, "resources/list")).message.result.resources;
   const pages: Record<string, string> = {};
@@ -34,20 +36,21 @@ async function widgetPages(token: string): Promise<{ listed: unknown; pages: Rec
   return { listed, pages };
 }
 
-describe("only the widget pages to reach", () => {
-  it("lists only ui:// widget pages, the same for both companies, with nothing of either in them", async () => {
+describe("only the widget pages and shared skills to reach", () => {
+  it("lists only ui:// widget pages and skill:// files, the same for both companies, with nothing of either in them", async () => {
     const a = await widgetPages(pair.a.admin.token);
     const b = await widgetPages(pair.b.admin.token);
     expect(Object.keys(a.pages).length).toBeGreaterThan(0);
-    for (const uri of Object.keys(a.pages)) expect(uri).toMatch(/^ui:\/\/stockroom\//);
+    for (const uri of Object.keys(a.pages)) expect(uri).toMatch(/^(ui|skill):\/\/stockroom\//);
     expect(b).toEqual(a);
     expectNoTraceOf(pair.a, a, "widget pages");
     expectNoTraceOf(pair.b, a, "widget pages");
   });
 
-  it("lists no resource templates, for either company", async () => {
+  it("lists only the skills' skill:// template, for either company", async () => {
     for (const user of [pair.a.admin, pair.b.admin]) {
-      expectNothingListed((await rpc(user.token, "resources/templates/list")).message, "resourceTemplates");
+      const templates = (await rpc(user.token, "resources/templates/list")).message.result.resourceTemplates;
+      expect(templates.map((t: { uriTemplate: string }) => t.uriTemplate)).toEqual(["skill://stockroom/{+path}"]);
     }
   });
 
@@ -74,6 +77,10 @@ describe("A guessing B's resource and note URIs", () => {
       // B's settings in KV, and a widget for B's data.
       `kv://org:${org}:settings`,
       `ui://stockroom/orders?org=${org}`,
+      // A skill file for B, in the shapes a per-company skill might use.
+      `skill://stockroom/${org}/company-playbook/SKILL.md`,
+      `skill://stockroom/company-playbook/SKILL.md?org=${org}`,
+      `skill://stockroom/monthly-sales-review/SKILL.md?org=${org}`,
       `file:///orgs/${org}`,
     ];
     for (const uri of uris) {

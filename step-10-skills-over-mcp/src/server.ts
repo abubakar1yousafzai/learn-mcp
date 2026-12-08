@@ -15,6 +15,7 @@ import { registerListOrders } from "./tools/list-orders";
 import { registerOpenOrderForm } from "./tools/open-order-form";
 import { registerRemoveMember } from "./tools/remove-member";
 import { registerUpdateCompanySettings } from "./tools/update-company-settings";
+import { registerSkills } from "./skills/extension";
 import { registerWidgetResources } from "./widgets/resources";
 
 // Builds a brand-new MCP server. createMcpHandler calls this once per request,
@@ -53,6 +54,10 @@ export function createServer(): McpServer {
 
   // The widgets (MCP Apps): pages the host shows with some tools' results.
   registerWidgetResources(server);
+
+  // Skills over MCP: playbooks that teach the model how to use these tools
+  // for a job, such as the monthly sales review (src/skills/).
+  registerSkills(server);
 
   return server;
 }
