@@ -1,0 +1,52 @@
+import { McpServer } from "@modelcontextprotocol/server";
+import { registerAddPolicyDocument } from "./tools/add-policy-document";
+import { registerAnswerBusinessQuestion } from "./tools/answer-business-question";
+import { registerCompareDesigns } from "./tools/compare-designs";
+import { registerCreateOrder } from "./tools/create-order";
+import { registerDescribeSchema } from "./tools/describe-schema";
+import { registerFindProducts } from "./tools/find-products";
+import { registerSearchSalesPolicy } from "./tools/search-sales-policy";
+import { registerGetSalesSummary } from "./tools/get-sales-summary";
+import { registerGetCompanySettings } from "./tools/get-company-settings";
+import { registerInviteMember } from "./tools/invite-member";
+import { registerListCompanyMembers } from "./tools/list-company-members";
+import { registerListMyCompanies } from "./tools/list-my-companies";
+import { registerListOrders } from "./tools/list-orders";
+import { registerRemoveMember } from "./tools/remove-member";
+import { registerUpdateCompanySettings } from "./tools/update-company-settings";
+
+// Builds a brand-new MCP server. createMcpHandler calls this once per request,
+// so nothing from one request (or one user) can leak into the next. Business
+// data lives in Neon Postgres (see src/db/tenant.ts) and sign-in data in D1,
+// never in this server's memory.
+export function createServer(): McpServer {
+  const server = new McpServer({
+    name: "learn-mcp-step-09",
+    version: "1.0.0",
+  });
+
+  // Sales data in Neon: fixed SQL, scoped to the caller's company.
+  registerDescribeSchema(server);
+  registerAnswerBusinessQuestion(server);
+  registerCompareDesigns(server);
+  registerListOrders(server);
+  registerGetSalesSummary(server);
+  registerCreateOrder(server);
+
+  // Search by meaning (pgvector): the company's policies and catalogue,
+  // cited, or an honest "not covered".
+  registerSearchSalesPolicy(server);
+  registerFindProducts(server);
+  registerAddPolicyDocument(server); // admins only
+
+  // The company: which ones the user is in, its settings, and its people.
+  // The admin-only ones check the role themselves.
+  registerListMyCompanies(server);
+  registerGetCompanySettings(server);
+  registerUpdateCompanySettings(server);
+  registerListCompanyMembers(server);
+  registerInviteMember(server);
+  registerRemoveMember(server);
+
+  return server;
+}
