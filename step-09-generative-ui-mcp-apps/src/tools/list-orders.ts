@@ -1,6 +1,9 @@
+import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
+import { listOrdersOutputSchema as outputSchema } from "../schemas/orders";
+import { ORDERS_TABLE_URI } from "../widgets/resources";
 import { tenantOf } from "../tenant/context";
 import { forTenant } from "../db/tenant";
 import {
@@ -36,42 +39,34 @@ const inputSchema = z.object({
     .describe("For the next page: next_cursor from the previous page, with the same filters. Leave it out for the first page."),
 });
 
-const orderSchema = z.object({
-  order_id: z.number(),
-  order_no: z.string().describe("The invoice number people use, like SO-10001."),
-  order_date: z.string(),
-  customer_id: z.number(),
-  customer: z.string(),
-  items: z.number().describe("Order lines (different products)."),
-  units: z.number(),
-  total: z.number().describe("Dollars."),
-});
-
-const outputSchema = z.object({
-  orders: z.array(orderSchema),
-  next_cursor: z.string().nullable().describe("Pass this as cursor for the next page; null when this is the last page."),
-});
-
 // One line per order: enough for the model to answer, without repeating
 // every field the structured content already has.
 const line = (o: OrderRow) =>
   `- ${o.order_no} (order ${o.order_id}) ${o.order_date}, ${o.customer} (customer ${o.customer_id}): ` +
   `${o.items} line(s), ${o.units} unit(s), $${o.total.toFixed(2)}`;
 
+// registerAppTool is the standard MCP Apps helper: it registers the tool as
+// usual and adds _meta.ui.resourceUri, which tells a host that renders MCP
+// Apps (Claude, ChatGPT) to show the OrdersTable widget with each result. A
+// host that doesn't ignores it and shows the text, so the tool still answers
+// everywhere.
 export function registerListOrders(server: McpServer): void {
-  server.registerTool(
+  registerAppTool(
+    server,
     "list_orders",
     {
       title: "List orders",
       description:
         "List the user's company's orders, newest first, one page at a time, optionally filtered by date range, " +
-        "customer or product. Each order has its number, date, customer, number of lines, units and total in dollars. " +
+        "customer or product, and show them as an interactive orders table the user can sort and page through. " +
+        "Each order has its number, date, customer, number of lines, units and total in dollars. " +
         "Use it to find or show specific orders. If next_cursor is not null there are more: call again with the same " +
         "filters and cursor set to next_cursor, only if the user needs more. For totals, rankings or trends use " +
         "get_sales_summary instead of paging through every order.",
       inputSchema,
       outputSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      _meta: { ui: { resourceUri: ORDERS_TABLE_URI } },
     },
     async ({ from, to, customer_id, product_id, limit, cursor }, ctx) => {
       const { orgId, userId } = tenantOf(ctx);

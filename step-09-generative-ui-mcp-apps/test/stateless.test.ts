@@ -130,10 +130,14 @@ describe("tool contract", () => {
     }
   });
 
-  it("no longer offers the note resources or the summarize_notes prompt", async () => {
-    // Neither capability is declared, so the server answers "method not found"
-    // (JSON-RPC -32601, sent with HTTP 404, which rpc() reports as an error).
-    await expect(rpc("resources/list")).rejects.toThrow(/HTTP 404.*-32601/);
+  it("offers only the widget pages as resources, and no prompts", async () => {
+    // Since step 9 the only resources are the MCP Apps widgets (ui://); the
+    // note resources of steps 2 to 4 are gone for good.
+    const resources = (await rpc("resources/list")).result.resources;
+    expect(resources.length).toBeGreaterThan(0);
+    for (const resource of resources) expect(resource.uri).toMatch(/^ui:\/\/stockroom\//);
+    // No prompt capability is declared, so the server answers "method not
+    // found" (JSON-RPC -32601, sent with HTTP 404, which rpc() reports as an error).
     await expect(rpc("prompts/list")).rejects.toThrow(/HTTP 404.*-32601/);
   });
 });

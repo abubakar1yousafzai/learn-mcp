@@ -14,6 +14,7 @@ import { registerListMyCompanies } from "./tools/list-my-companies";
 import { registerListOrders } from "./tools/list-orders";
 import { registerRemoveMember } from "./tools/remove-member";
 import { registerUpdateCompanySettings } from "./tools/update-company-settings";
+import { registerWidgetResources } from "./widgets/resources";
 
 // Builds a brand-new MCP server. createMcpHandler calls this once per request,
 // so nothing from one request (or one user) can leak into the next. Business
@@ -47,6 +48,9 @@ export function createServer(): McpServer {
   registerListCompanyMembers(server);
   registerInviteMember(server);
   registerRemoveMember(server);
+
+  // The widgets (MCP Apps): pages the host shows with some tools' results.
+  registerWidgetResources(server);
 
   return server;
 }

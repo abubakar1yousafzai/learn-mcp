@@ -1,14 +1,16 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { expectNoTraceOf, type Pair, rpc, twoCompanies } from "./fixtures";
 
-// Resources and prompts. Step 7's server has none: the notes resources of
-// steps 2 to 4 lived in KV and went when the server moved to Neon in step 5,
-// and prompts stayed in step 3. So the surface is empty, and this file proves
-// that stays true from the outside: nothing is listed, and a URI or prompt
-// name guessed from the other company's ids reads nothing.
+// Resources and prompts. The notes resources of steps 2 to 4 lived in KV and
+// went when the server moved to Neon in step 5, and prompts stayed in step 3.
+// Since step 9 the only resources are the widget pages (ui://), which hold no
+// data: the data reaches a widget as a tool result, scoped by the tool. This
+// file proves that from the outside: both companies see the same pages, byte
+// for byte, with nothing of either company in them, and a URI or prompt name
+// guessed from the other company's ids reads nothing.
 //
-// When a later step adds a resource or a prompt, the first two tests fail,
-// and attempts for it belong here.
+// When a later step adds a resource or a prompt, the first tests fail, and
+// attempts for it belong here.
 
 let pair: Pair;
 beforeAll(async () => {
@@ -22,10 +24,29 @@ function expectNothingListed(message: any, key: string): void { // any: raw JSON
   else expect(message.result[key]).toEqual([]);
 }
 
-describe("nothing to reach", () => {
-  it("lists no resources and no resource templates, for either company", async () => {
+// The widget pages, as one company sees them: the list and every page read.
+async function widgetPages(token: string): Promise<{ listed: unknown; pages: Record<string, string> }> {
+  const listed = (await rpc(token, "resources/list")).message.result.resources;
+  const pages: Record<string, string> = {};
+  for (const { uri } of listed as { uri: string }[]) {
+    pages[uri] = JSON.stringify((await rpc(token, "resources/read", { uri }, uri)).message.result);
+  }
+  return { listed, pages };
+}
+
+describe("only the widget pages to reach", () => {
+  it("lists only ui:// widget pages, the same for both companies, with nothing of either in them", async () => {
+    const a = await widgetPages(pair.a.admin.token);
+    const b = await widgetPages(pair.b.admin.token);
+    expect(Object.keys(a.pages).length).toBeGreaterThan(0);
+    for (const uri of Object.keys(a.pages)) expect(uri).toMatch(/^ui:\/\/stockroom\//);
+    expect(b).toEqual(a);
+    expectNoTraceOf(pair.a, a, "widget pages");
+    expectNoTraceOf(pair.b, a, "widget pages");
+  });
+
+  it("lists no resource templates, for either company", async () => {
     for (const user of [pair.a.admin, pair.b.admin]) {
-      expectNothingListed((await rpc(user.token, "resources/list")).message, "resources");
       expectNothingListed((await rpc(user.token, "resources/templates/list")).message, "resourceTemplates");
     }
   });

@@ -1,0 +1,94 @@
+/* OrdersTable. Colours, fonts and radii come from shared/theme.css, which
+ * follows the host's theme. */
+
+.orders {
+  padding: 0;
+  overflow: hidden;
+}
+
+.orders-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--w-border);
+}
+
+/* At most about twelve rows visible; the rest scroll inside the widget, so
+ * a 50-row page doesn't push the chat a screen down. */
+.orders-scroll {
+  max-height: 420px;
+  overflow: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+th,
+td {
+  padding: 6px 12px;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--w-border);
+}
+
+td:nth-child(3) {
+  /* Customer names can be long: let them wrap instead of widening the table. */
+  white-space: normal;
+  min-width: 10ch;
+}
+
+.num {
+  text-align: right;
+}
+
+thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--w-bg-muted);
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+th button {
+  all: unset;
+  cursor: pointer;
+  color: inherit;
+}
+
+th button:focus-visible,
+.load-more:focus-visible {
+  outline: 2px solid var(--color-ring-primary, #2563eb);
+  outline-offset: 2px;
+}
+
+tbody tr:hover {
+  background: var(--w-bg-muted);
+}
+
+.orders-foot {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin: 0;
+  padding: 10px 12px;
+}
+
+.load-more {
+  padding: 6px 14px;
+  border: 1px solid var(--w-border);
+  border-radius: var(--w-radius);
+  background: var(--w-bg);
+  color: var(--w-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.load-more:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
