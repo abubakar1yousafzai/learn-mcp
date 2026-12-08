@@ -108,7 +108,8 @@ export function registerDescribeSchema(server: McpServer): void {
         "order_items), each table's columns and types, primary keys, unique keys, foreign keys and CHECK rules, and " +
         "how many rows the user's company has in each. Use it when the user asks how the data is organised, what a " +
         "table or column means, how tables relate, or why the design keeps each fact in one place. It describes the " +
-        "structure only; to answer a question about sales, use answer_business_question.",
+        "structure only; for sales themselves use get_sales_summary (a chart), list_orders (a table) or " +
+        "answer_business_question.",
       inputSchema,
       outputSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },

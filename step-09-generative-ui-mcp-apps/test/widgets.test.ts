@@ -24,7 +24,7 @@ const ORDER_FORM = "ui://stockroom/order-form.html";
 const RESULT_BUDGET = 130_000;
 
 let shop: TestUser;
-let tools: { name: string; _meta?: { ui?: { resourceUri?: string } } }[];
+let tools: { name: string; description: string; _meta?: { ui?: { resourceUri?: string } } }[];
 beforeAll(async () => {
   shop = await signUpAndGetToken("Wendy Widgets");
   await withOwnerDb((db) => seedCompany(db, shop.orgId));
@@ -109,6 +109,35 @@ describe("list_orders results for the orders table", () => {
 // is what the host forwards.
 const call = async (name: string, args: Record<string, unknown>) =>
   (await rpc(shop.token, "tools/call", { name, arguments: args }, name)).message.result;
+
+// The model picks a tool, and so a screen, from the descriptions alone. Each
+// widget tool says which screen it shows and which requests it is for, and
+// points the other requests to the tool that fits them. This can't prove the
+// model chooses well (that is a manual check in each client, and an eval from
+// step 17); it stops a later edit from quietly removing a signpost.
+describe("descriptions that steer the model to the right screen", () => {
+  const description = (name: string) => tools.find((t) => t.name === name)?.description ?? "";
+
+  it.each([
+    ["list_orders", /\btable\b/i, ["get_sales_summary", "open_order_form"]],
+    ["get_sales_summary", /\bchart\b/i, ["list_orders"]],
+    ["open_order_form", /\bform\b/i, ["create_order", "list_orders"]],
+  ] as const)("%s names its screen and points elsewhere for other requests", (name, screen, others) => {
+    expect(description(name)).toMatch(screen);
+    for (const other of others) expect(description(name)).toContain(other);
+  });
+
+  it("create_order sends anything short of a confirmed, complete order to the form", () => {
+    expect(description("create_order")).toContain("open_order_form");
+  });
+
+  it("the text-only question tool hands trends, rankings and orders to the chart and the table", () => {
+    const text = description("answer_business_question");
+    expect(text).toContain("get_sales_summary");
+    expect(text).toContain("list_orders");
+    expect(text).not.toMatch(/use it whenever/i);
+  });
+});
 
 describe("get_sales_summary results for the sales chart", () => {
   it.each(["month", "product", "customer"])("match the chart's schema when grouped by %s, at the largest size", async (group_by) => {

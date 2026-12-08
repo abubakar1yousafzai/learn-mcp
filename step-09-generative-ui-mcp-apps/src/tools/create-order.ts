@@ -56,12 +56,13 @@ export function registerCreateOrder(server: McpServer): void {
     {
       title: "Create an order",
       description:
-        "Record a new order for one of the user's company's customers: a customer_id, the products with quantities, " +
+        "Save a new order for one of the user's company's customers: a customer_id, the products with quantities, " +
         "and optionally the order date (default today). Each line is charged the product's current list price; " +
-        "prices can't be set here. Find ids first with get_sales_summary (group_by customer or product). Confirm the " +
-        "customer, products and quantities with the user before calling, because every call creates a new order. " +
-        "If a call fails without a clear refusal, check list_orders before trying again, so the order isn't created twice. " +
-        "To let the user fill in the order on a form instead, use open_order_form; its button calls this tool.",
+        "prices can't be set here. Call it only when the user has given the customer, every product and every " +
+        "quantity in the chat and confirmed them, because every call creates a new order. When the user wants to " +
+        "place or enter an order any other way, or details are missing, use open_order_form instead: it shows a form " +
+        "whose button calls this tool. If a call fails without a clear refusal, check list_orders before trying " +
+        "again, so the order isn't created twice.",
       inputSchema,
       outputSchema,
       // Writes (not read only), but only adds: it never changes or removes

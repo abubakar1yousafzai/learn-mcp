@@ -34,11 +34,13 @@ export function registerGetSalesSummary(server: McpServer): void {
     {
       title: "Sales summary",
       description:
-        "Totals of the user's company's sales (orders, units and revenue in dollars) grouped by month, product or " +
-        "customer, optionally for a date range, plus the period's overall totals, shown as an interactive sales chart. " +
-        "Use group_by month for trends, and " +
-        "product or customer for rankings; product and customer rows include the id that list_orders and " +
-        "create_order take. When there are more groups than the limit, the rest are added up in others.",
+        "Show the user's company's sales totals (revenue in dollars, orders, units) as a sales CHART: by month for a " +
+        "trend over time, or by product or customer for a ranking, optionally for a date range, with the period's " +
+        "overall totals. Use it when the user asks how sales are going, wants a chart or graph, or asks for a trend, " +
+        "growth, best or top sellers, or biggest customers: 'chart revenue by month', 'how did sales trend this " +
+        "year?', 'top 10 products', 'who are our biggest customers?'. The user can switch the grouping in the chart. " +
+        "Not for a list of individual orders (use list_orders, which shows a table). Product and customer rows " +
+        "include the ids that list_orders and open_order_form take. Groups beyond the limit are added up in others.",
       inputSchema,
       outputSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },

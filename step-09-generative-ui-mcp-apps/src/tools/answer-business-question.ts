@@ -35,10 +35,13 @@ export function registerAnswerBusinessQuestion(server: McpServer): void {
       description:
         "Answer one of ten fixed questions about the user's company's sales, optionally for a date range: " +
         "monthly_revenue, top_products, best_customers, revenue_by_category, average_order_value, revenue_by_city, " +
-        "repeat_customers, biggest_orders, unsold_products, lapsed_customers. Use it whenever the user asks about " +
-        "revenue, products, customers or orders, picking the closest question and turning phrases like 'last month' " +
-        "into from and to dates (the data's latest month is in monthly_revenue). Money is in dollars. If no question " +
-        "fits, say so rather than stretching one. It cannot run other queries.",
+        "repeat_customers, biggest_orders, unsold_products, lapsed_customers. Answers in text, with no screen. Use it " +
+        "for the questions only it covers (average order value, revenue by category or city, repeat, lapsed or " +
+        "unsold, biggest orders), or when the user wants a quick figure in words. To show revenue over months, top " +
+        "products or best customers, prefer get_sales_summary, which draws a chart; to see orders, list_orders, " +
+        "which shows a table. Turn phrases like 'last month' into from and to dates (the data's latest month is in " +
+        "monthly_revenue). Money is in dollars. If no question fits, say so rather than stretching one. It cannot " +
+        "run other queries.",
       inputSchema,
       outputSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },

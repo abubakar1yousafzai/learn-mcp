@@ -57,12 +57,13 @@ export function registerListOrders(server: McpServer): void {
     {
       title: "List orders",
       description:
-        "List the user's company's orders, newest first, one page at a time, optionally filtered by date range, " +
-        "customer or product, and show them as an interactive orders table the user can sort and page through. " +
-        "Each order has its number, date, customer, number of lines, units and total in dollars. " +
-        "Use it to find or show specific orders. If next_cursor is not null there are more: call again with the same " +
-        "filters and cursor set to next_cursor, only if the user needs more. For totals, rankings or trends use " +
-        "get_sales_summary instead of paging through every order.",
+        "Show the user's company's individual orders in an orders TABLE the user can sort and page through: each " +
+        "order's number, date, customer, lines, units and total in dollars, newest first, optionally filtered by " +
+        "date range, customer or product. Use it when the user wants to see, list, find or check orders themselves: " +
+        "'show me last week's orders', 'orders from Acme', 'which orders included the tape?', 'did my order save?'. " +
+        "Not for totals, trends or rankings (use get_sales_summary, which shows a chart), and not for placing an " +
+        "order (use open_order_form). If next_cursor is not null there are more: the table has a Load more button, " +
+        "so call again with the same filters and cursor only if the user asks for more in the chat.",
       inputSchema,
       outputSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },

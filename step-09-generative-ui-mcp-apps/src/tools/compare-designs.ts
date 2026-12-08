@@ -222,7 +222,7 @@ export function registerCompareDesigns(server: McpServer): void {
         "in a cell that lists several, a product filed under two categories). Questions: customer_count, " +
         "customer_cities, revenue_by_category, units_by_product. Use it when the user asks why the spreadsheet was " +
         "unreliable, why normalization matters, or why a customer had two cities. For ordinary sales questions use " +
-        "answer_business_question instead.",
+        "get_sales_summary (a chart), list_orders (a table) or answer_business_question instead.",
       inputSchema,
       outputSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
