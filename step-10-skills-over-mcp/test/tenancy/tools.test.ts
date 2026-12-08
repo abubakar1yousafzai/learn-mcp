@@ -186,6 +186,19 @@ const ATTEMPTS: Record<string, Attempt> = {
     expect((await tool(victim.admin, "get_company_settings", {})).structuredContent.settings).toEqual(victimBefore);
   },
 
+  update_company_playbook: async (attacker, victim) => {
+    // The victim has a playbook of its own first, so there is something to overwrite.
+    await tool(victim.admin, "update_company_playbook", { monthly_revenue_target: 7777, sign_off_steps: [`${victim.marker} signs off`] });
+    const playbookOf = async (company: Company) =>
+      (await rpc(company.admin.token, "skills/get", { uri: "skill://stockroom/company-playbook/SKILL.md" })).message.result.skill.resources[0].digest;
+    const victimBefore = await playbookOf(victim);
+    await noTrace(attacker, victim, "update_company_playbook", { monthly_revenue_target: 1234, sign_off_steps: ["Attacker step"] });
+    // Ours was saved, theirs didn't change.
+    const ours = (await rpc(attacker.admin.token, "resources/read", { uri: "skill://stockroom/company-playbook/SKILL.md" }, "skill://stockroom/company-playbook/SKILL.md")).message;
+    expect(ours.result.contents[0].text).toContain("$1,234.00 per month");
+    expect(await playbookOf(victim)).toBe(victimBefore);
+  },
+
   list_company_members: async (attacker, victim) => {
     const result = await noTrace(attacker, victim, "list_company_members", {});
     expect(result.structuredContent.members.map((m: { email: string }) => m.email).sort()).toEqual(

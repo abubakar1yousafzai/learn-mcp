@@ -158,6 +158,7 @@ describe("working in the new company, and being removed from it", () => {
   it("as a member there, Bob can't use the admin tools", async () => {
     for (const [name, args, action] of [
       ["update_company_settings", { currency: "USD" }, "change company settings"],
+      ["update_company_playbook", { monthly_revenue_target: 1, sign_off_steps: ["Check"] }, "change the company playbook"],
       ["invite_member", { email: "x@example.com" }, "invite people"],
       ["remove_member", { email: alice.email }, "remove people"],
       ["list_company_members", {}, "list company members"],

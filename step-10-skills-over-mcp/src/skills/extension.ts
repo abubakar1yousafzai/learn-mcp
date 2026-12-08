@@ -1,5 +1,9 @@
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import { type SkillSource, SkillsExtension } from "@modelcontextprotocol/server/ext/skills";
+import { errorForLog } from "../db/log-error";
+import { type Playbook, readPlaybook } from "../playbook/playbook";
+import { tenantOf } from "../tenant/context";
+import { companyPlaybookSkill } from "./company-playbook";
 import { SKILLS_BASE_URI, type ServedSkill, sharedSkills } from "./shared";
 
 // Skills over MCP (io.modelcontextprotocol/skills), served with the SDK's
@@ -11,18 +15,34 @@ import { SKILLS_BASE_URI, type ServedSkill, sharedSkills } from "./shared";
 //
 // What this file decides is the policy the SDK can't know:
 //   - which skills a caller may see: skillsFor(ctx) below, the only place
-//     that answers it. Today every company gets the shared skills; the
-//     company's own playbook joins them in this same function.
+//     that answers it. Every company gets the shared skills, plus its own
+//     company-playbook once an admin has saved one.
 //   - how results may be cached: "private" with a TTL of 0, for everything.
-//     A skills/list answer will hold one company's own playbook, so no
-//     shared cache may keep it or hand it to someone else, and a playbook
-//     an admin just changed must not be served stale.
+//     A skills/list answer holds one company's own playbook, so no shared
+//     cache may keep it or hand it to someone else, and a playbook an admin
+//     just changed must not be served stale.
 
 // The skills this caller may see. Every get and read below is matched
 // against this list, so a URI a caller wasn't given reads nothing, even if
 // they guess it.
-async function skillsFor(_ctx: ServerContext): Promise<ServedSkill[]> {
-  return sharedSkills();
+//
+// The company comes from the verified token only (readPlaybook reads it
+// with tenantOf); nothing a client sends can name another company. All
+// companies share one URI for the playbook, skill://stockroom/
+// company-playbook/SKILL.md, and each one reads its own content there.
+async function skillsFor(ctx: ServerContext): Promise<ServedSkill[]> {
+  const shared = await sharedSkills();
+  let playbook: Playbook | null;
+  try {
+    playbook = await readPlaybook(ctx);
+  } catch (error) {
+    // If the company's database can't be reached, still serve the shared
+    // skills: the spec allows a partial list, and a review without the
+    // playbook beats no review. Logged without any company data.
+    console.error(JSON.stringify({ event: "playbook_skill_error", requestId: tenantOf(ctx).requestId, error: errorForLog(error) }));
+    return shared;
+  }
+  return playbook ? [...shared, await companyPlaybookSkill(playbook)] : shared;
 }
 
 const source: SkillSource = {

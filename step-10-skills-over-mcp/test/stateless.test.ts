@@ -73,6 +73,7 @@ describe("tool contract", () => {
       "open_order_form",
       "remove_member",
       "search_sales_policy",
+      "update_company_playbook",
       "update_company_settings",
     ]);
 
@@ -81,12 +82,14 @@ describe("tool contract", () => {
     //   create_order             adds rows; twice means two orders
     //   invite_member            adds a pending invitation; again returns the same one
     //   update_company_settings  replaces the old values; the same values twice is the same
+    //   update_company_playbook  replaces the old playbook; the same playbook twice is the same
     //   remove_member            takes access away; again changes nothing more
     //   add_policy_document      replaces a document's rules; again is the same
     const writes: Record<string, object> = {
       create_order: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       invite_member: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       update_company_settings: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      update_company_playbook: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       remove_member: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       // Replaces the earlier version of a document; the same call twice is the same.
       add_policy_document: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },

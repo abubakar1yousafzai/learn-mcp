@@ -14,6 +14,7 @@ import { registerListMyCompanies } from "./tools/list-my-companies";
 import { registerListOrders } from "./tools/list-orders";
 import { registerOpenOrderForm } from "./tools/open-order-form";
 import { registerRemoveMember } from "./tools/remove-member";
+import { registerUpdateCompanyPlaybook } from "./tools/update-company-playbook";
 import { registerUpdateCompanySettings } from "./tools/update-company-settings";
 import { registerSkills } from "./skills/extension";
 import { registerWidgetResources } from "./widgets/resources";
@@ -48,6 +49,7 @@ export function createServer(): McpServer {
   registerListMyCompanies(server);
   registerGetCompanySettings(server);
   registerUpdateCompanySettings(server);
+  registerUpdateCompanyPlaybook(server); // served as the company-playbook skill
   registerListCompanyMembers(server);
   registerInviteMember(server);
   registerRemoveMember(server);
