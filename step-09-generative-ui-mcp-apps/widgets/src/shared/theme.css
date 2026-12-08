@@ -20,6 +20,10 @@
   --w-radius: var(--border-radius-md, 8px);
   --w-font: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
   --w-font-size: var(--font-text-sm-size, 14px);
+  /* The one data colour (a single series), checked with the dataviz
+   * skill's validator: passes lightness, chroma and 3:1 contrast on a white
+   * surface. Our own, not the host's: hosts send no chart colours. */
+  --w-series: #257de0;
 }
 
 /* The host's dark theme when it sends no colour variables of its own. */
@@ -31,6 +35,8 @@
   --w-border: var(--color-border-primary, #44403c);
   --w-danger: var(--color-text-danger, #f87171);
   --w-success: var(--color-text-success, #4ade80);
+  /* Its own dark step (validated on #191919), not an automatic flip. */
+  --w-series: #338ced;
 }
 
 * {

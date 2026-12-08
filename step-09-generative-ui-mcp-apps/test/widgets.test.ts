@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { seedCompany } from "../db/seed";
 import ordersTableHtml from "../widgets/dist/orders-table.html";
 import { listOrdersOutputSchema } from "../src/schemas/orders";
+import { createdOrderSchema, orderFormOutputSchema, salesSummaryOutputSchema } from "../src/schemas/sales";
 import { signUpAndGetToken, type TestUser } from "./auth-helpers";
 import { withOwnerDb } from "./owner-db";
 import { rpc } from "./tenancy/fixtures";
@@ -14,6 +15,8 @@ import { rpc } from "./tenancy/fixtures";
 
 const MIME = "text/html;profile=mcp-app";
 const ORDERS_TABLE = "ui://stockroom/orders-table.html";
+const SALES_CHART = "ui://stockroom/sales-chart.html";
+const ORDER_FORM = "ui://stockroom/order-form.html";
 
 // Hosts cut tool results at about 150,000 characters and hand the widget
 // something else instead (the build-mcp-app skill's payload budget). We stay
@@ -31,8 +34,14 @@ beforeAll(async () => {
 const widgetOf = (name: string) => tools.find((t) => t.name === name)?._meta?.ui?.resourceUri;
 
 describe("tools and their widgets", () => {
-  it("list_orders shows the orders table", () => {
+  it("list_orders shows the orders table, get_sales_summary the chart, open_order_form the form", () => {
     expect(widgetOf("list_orders")).toBe(ORDERS_TABLE);
+    expect(widgetOf("get_sales_summary")).toBe(SALES_CHART);
+    expect(widgetOf("open_order_form")).toBe(ORDER_FORM);
+  });
+
+  it("create_order has no widget of its own: the form calls it", () => {
+    expect(widgetOf("create_order")).toBeUndefined();
   });
 
   it("every widget a tool names can be read, as an MCP App page", async () => {
@@ -92,5 +101,87 @@ describe("list_orders results for the orders table", () => {
     expect(page2.isError).not.toBe(true);
     const ids = (page: any) => page.structuredContent.orders.map((o: { order_id: number }) => o.order_id); // any: tool result
     expect(ids(page2).some((id: number) => ids(page1).includes(id))).toBe(false);
+  });
+});
+
+// A tool call as the widget makes it: app.callServerTool reaches the server
+// as an ordinary tools/call with the user's own token, so the same call here
+// is what the host forwards.
+const call = async (name: string, args: Record<string, unknown>) =>
+  (await rpc(shop.token, "tools/call", { name, arguments: args }, name)).message.result;
+
+describe("get_sales_summary results for the sales chart", () => {
+  it.each(["month", "product", "customer"])("match the chart's schema when grouped by %s, at the largest size", async (group_by) => {
+    const result = await call("get_sales_summary", { group_by, limit: 36 });
+    expect(salesSummaryOutputSchema.safeParse(result.structuredContent).success).toBe(true);
+    expect(JSON.stringify(result).length).toBeLessThan(RESULT_BUDGET);
+  });
+
+  it("regroup with the arguments the chart sends: same dates, a new group_by", async () => {
+    const month = await call("get_sales_summary", { group_by: "month", from: "2026-01-01", to: "2026-06-30" });
+    const product = await call("get_sales_summary", { group_by: "product", from: "2026-01-01", to: "2026-06-30" });
+    // Same period, so the same totals however it is grouped.
+    expect(product.structuredContent.totals).toEqual(month.structuredContent.totals);
+    expect(product.structuredContent.group_by).toBe("product");
+  });
+});
+
+describe("open_order_form and the order form's call to create_order", () => {
+  it("gives the form the company's customers and products, small enough for any host", async () => {
+    const result = await call("open_order_form", {});
+    const parsed = orderFormOutputSchema.safeParse(result.structuredContent);
+    expect(parsed.success).toBe(true);
+    expect(parsed.data!.customers.length).toBeGreaterThan(0);
+    expect(parsed.data!.products.length).toBeGreaterThan(0);
+    expect(parsed.data!.prefill).toEqual({ customer_id: null, items: [] });
+    expect(JSON.stringify(result).length).toBeLessThan(RESULT_BUDGET);
+    // The text answer lists the same ids, for a chat that shows no form.
+    expect(result.content[0].text).toContain(`customer ${parsed.data!.customers[0]!.id}`);
+  });
+
+  it("starts filled in with the customer and products asked for, dropping ids that don't exist", async () => {
+    const { customers, products } = (await call("open_order_form", {})).structuredContent;
+    const result = await call("open_order_form", {
+      customer_id: customers[0].id,
+      items: [
+        { product_id: products[0].id, quantity: 3 },
+        { product_id: 2_000_000_000, quantity: 1 },
+      ],
+    });
+    expect(result.structuredContent.prefill).toEqual({
+      customer_id: customers[0].id,
+      items: [{ product_id: products[0].id, quantity: 3 }],
+    });
+  });
+
+  it("saves nothing: the order is made only by the form's create_order call", async () => {
+    const before = (await call("list_orders", { limit: 1 })).structuredContent.orders[0].order_id;
+    await call("open_order_form", {});
+    const after = (await call("list_orders", { limit: 1 })).structuredContent.orders[0].order_id;
+    expect(after).toBe(before);
+  });
+
+  it("creates the order from the ids the form offers, with a result the form understands", async () => {
+    const { customers, products } = (await call("open_order_form", {})).structuredContent;
+    const result = await call("create_order", {
+      customer_id: customers[0].id,
+      items: [
+        { product_id: products[0].id, quantity: 2 },
+        { product_id: products[1].id, quantity: 1 },
+      ],
+    });
+    expect(result.isError).not.toBe(true);
+    const parsed = createdOrderSchema.safeParse(result.structuredContent);
+    expect(parsed.success).toBe(true);
+    // Charged the list prices the form showed.
+    const price = (id: number) => products.find((p: { id: number }) => p.id === id).list_price;
+    expect(parsed.data!.total).toBeCloseTo(2 * price(products[0].id) + price(products[1].id), 2);
+  });
+
+  it("shows the server's own reason when the form's order is refused", async () => {
+    const { customers } = (await call("open_order_form", {})).structuredContent;
+    const result = await call("create_order", { customer_id: customers[0].id, items: [{ product_id: 2_000_000_000, quantity: 1 }] });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text.length).toBeGreaterThan(0);
   });
 });

@@ -1,8 +1,11 @@
+import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { tenantOf } from "../tenant/context";
 import { forTenant } from "../db/tenant";
 import { GROUP_BY, GROUP_SQL, TOTALS_SQL, type SummaryRow, type Totals } from "../sales/summary";
+import { salesSummaryOutputSchema as outputSchema } from "../schemas/sales";
+import { SALES_CHART_URI } from "../widgets/resources";
 import { storageError, toolError } from "./errors";
 import { count, dateRangeError, day } from "./inputs";
 
@@ -21,50 +24,25 @@ const inputSchema = z.object({
   ),
 });
 
-const totalsSchema = z.object({
-  orders: z.number(),
-  units: z.number(),
-  revenue: z.number().describe("Dollars."),
-});
-
-const outputSchema = z.object({
-  group_by: z.enum(GROUP_BY),
-  from: z.string().nullable(),
-  to: z.string().nullable(),
-  rows: z.array(
-    z.object({
-      group: z.string().describe("The month (YYYY-MM), product name or customer name."),
-      id: z.number().nullable().describe("product_id or customer_id, for list_orders and create_order; null for months."),
-      orders: z.number(),
-      units: z.number(),
-      revenue: z.number().describe("Dollars."),
-    }),
-  ),
-  // What the rows leave out, so a top-N answer never passes for the whole.
-  // Orders aren't given: one order can include several products, so order
-  // counts don't add up across groups the way units and revenue do.
-  others: z
-    .object({ groups: z.number(), units: z.number(), revenue: z.number() })
-    .nullable()
-    .describe("Groups beyond the limit, added together; null when every group is shown."),
-  totals: totalsSchema.describe("The whole period, every group included."),
-});
-
 const money = (value: number) => `$${value.toFixed(2)}`;
 
+// registerAppTool: as list_orders, with the SalesChart widget.
 export function registerGetSalesSummary(server: McpServer): void {
-  server.registerTool(
+  registerAppTool(
+    server,
     "get_sales_summary",
     {
       title: "Sales summary",
       description:
         "Totals of the user's company's sales (orders, units and revenue in dollars) grouped by month, product or " +
-        "customer, optionally for a date range, plus the period's overall totals. Use group_by month for trends, and " +
+        "customer, optionally for a date range, plus the period's overall totals, shown as an interactive sales chart. " +
+        "Use group_by month for trends, and " +
         "product or customer for rankings; product and customer rows include the id that list_orders and " +
         "create_order take. When there are more groups than the limit, the rest are added up in others.",
       inputSchema,
       outputSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      _meta: { ui: { resourceUri: SALES_CHART_URI } },
     },
     async ({ group_by, from, to, limit }, ctx) => {
       const { orgId } = tenantOf(ctx);

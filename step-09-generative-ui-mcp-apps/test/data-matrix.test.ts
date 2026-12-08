@@ -132,6 +132,7 @@ const READ_CALLS: [string, Record<string, unknown>][] = [
   ["get_sales_summary", { group_by: "product", limit: 36 }],
   ["get_sales_summary", { group_by: "customer", limit: 36 }],
   ["list_orders", { limit: 50 }],
+  ["open_order_form", {}],
 ];
 
 // Runs every read call, following list_orders' cursor to the end.

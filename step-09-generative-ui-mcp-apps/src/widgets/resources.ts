@@ -2,7 +2,9 @@ import { RESOURCE_MIME_TYPE, registerAppResource } from "@modelcontextprotocol/e
 import type { McpServer } from "@modelcontextprotocol/server";
 // Built by `npm run build:widgets` (scripts/build-widgets.ts): one
 // self-contained page per widget, imported here as a string.
+import orderFormHtml from "../../widgets/dist/order-form.html";
 import ordersTableHtml from "../../widgets/dist/orders-table.html";
+import salesChartHtml from "../../widgets/dist/sales-chart.html";
 
 // The widgets, served as ui:// resources. A tool names one in
 // _meta.ui.resourceUri; the host reads it with resources/read and renders it
@@ -14,6 +16,8 @@ import ordersTableHtml from "../../widgets/dist/orders-table.html";
 // cached by anyone, and nothing here needs the tenant.
 
 export const ORDERS_TABLE_URI = "ui://stockroom/orders-table.html";
+export const SALES_CHART_URI = "ui://stockroom/sales-chart.html";
+export const ORDER_FORM_URI = "ui://stockroom/order-form.html";
 
 const WIDGETS = [
   {
@@ -22,6 +26,20 @@ const WIDGETS = [
     title: "Orders table",
     description: "An interactive table of the company's orders, shown with list_orders results.",
     html: ordersTableHtml,
+  },
+  {
+    uri: SALES_CHART_URI,
+    name: "sales_chart",
+    title: "Sales chart",
+    description: "A chart of the company's sales by month, product or customer, shown with get_sales_summary results.",
+    html: salesChartHtml,
+  },
+  {
+    uri: ORDER_FORM_URI,
+    name: "order_form",
+    title: "Order form",
+    description: "A form for entering a new order, shown by open_order_form; its button calls create_order.",
+    html: orderFormHtml,
   },
 ] as const;
 

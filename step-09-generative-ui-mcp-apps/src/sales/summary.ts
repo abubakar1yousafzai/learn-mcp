@@ -1,13 +1,15 @@
+import { GROUP_BY, type GroupBy } from "../schemas/sales";
 import { LINES } from "./questions";
+
+// The groupings live with the output schema, which the SalesChart widget
+// shares; re-exported here for the tool and the SQL below.
+export { GROUP_BY, type GroupBy };
 
 // The SQL behind get_sales_summary. Every query starts from LINES, the same
 // company- and date-scoped order lines answer_business_question uses, so a
 // summary and a question over the same dates always agree.
 //
 // Parameters: $1 company, $2 from, $3 to (as in LINES), $4 how many groups.
-
-export const GROUP_BY = ["month", "product", "customer"] as const;
-export type GroupBy = (typeof GROUP_BY)[number];
 
 // One row per group. `id` is the product_id or customer_id (null for a
 // month), so the model can pass it straight to list_orders or create_order.

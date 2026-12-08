@@ -1,0 +1,200 @@
+/* SalesChart. Text always wears the text colours; only the marks carry
+ * --w-series. Gridlines and axes recede. */
+
+.chart-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+/* Filters in one row above the chart. */
+.chart-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--w-border);
+  border-radius: var(--w-radius);
+  overflow: hidden;
+}
+
+.segmented button,
+.table-toggle {
+  padding: 4px 12px;
+  border: 0;
+  background: var(--w-bg);
+  color: var(--w-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.segmented button + button {
+  border-left: 1px solid var(--w-border);
+}
+
+.segmented button[aria-pressed="true"] {
+  background: var(--w-bg-muted);
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+.table-toggle {
+  border: 1px solid var(--w-border);
+  border-radius: var(--w-radius);
+}
+
+button:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+button:focus-visible,
+.hit:focus-visible,
+.bar-row:focus-visible {
+  outline: 2px solid var(--color-ring-primary, #2563eb);
+  outline-offset: 2px;
+}
+
+/* ---- columns (by month) ---- */
+
+.chart-plot {
+  position: relative;
+  width: 100%;
+}
+
+.chart-plot svg {
+  display: block;
+  overflow: visible;
+}
+
+.grid {
+  stroke: var(--w-border);
+  stroke-width: 1;
+}
+
+.axis {
+  fill: var(--w-text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mark {
+  fill: var(--w-series);
+  background: var(--w-series);
+}
+
+.mark.is-active {
+  opacity: 0.8;
+}
+
+.hit {
+  fill: transparent;
+  cursor: default;
+  outline: none;
+}
+
+.tooltip {
+  position: absolute;
+  z-index: 2;
+  width: 160px;
+  padding: 6px 8px;
+  border: 1px solid var(--w-border);
+  border-radius: var(--w-radius);
+  background: var(--w-bg);
+  box-shadow: var(--shadow-md, 0 2px 8px rgb(0 0 0 / 0.15));
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- bars (by product or customer) ---- */
+
+.bars {
+  display: grid;
+  gap: 2px;
+}
+
+.bar-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(6ch, 34%) 1fr auto;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 0;
+  border-radius: 4px;
+  outline: none;
+}
+
+.bar-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bar-track {
+  display: block;
+  height: 16px;
+}
+
+/* Thin (16px), square at the baseline, 4px rounded at the data end. */
+.bar {
+  display: block;
+  height: 100%;
+  min-width: 1px;
+  border-radius: 0 4px 4px 0;
+}
+
+.bar-value {
+  font-variant-numeric: tabular-nums;
+  color: var(--w-text);
+}
+
+.tooltip-inline {
+  top: calc(100% + 2px);
+  right: 0;
+}
+
+/* ---- table view ---- */
+
+.chart-table {
+  max-height: 360px;
+  overflow: auto;
+}
+
+.chart-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-table caption {
+  text-align: left;
+  padding-bottom: 6px;
+}
+
+.chart-table th,
+.chart-table td {
+  padding: 4px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--w-border);
+}
+
+.chart-table thead th {
+  background: var(--w-bg-muted);
+}
+
+.chart-table tbody th {
+  font-weight: normal;
+}
+
+.chart-table .num {
+  text-align: right;
+}
+
+.chart-note {
+  margin: 8px 0 0;
+}

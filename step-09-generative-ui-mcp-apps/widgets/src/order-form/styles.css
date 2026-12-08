@@ -1,0 +1,140 @@
+/* OrderForm. Colours, fonts and radii come from shared/theme.css. */
+
+.form {
+  display: grid;
+  gap: 12px;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.field > span:first-child,
+legend {
+  font-weight: var(--font-weight-semibold, 600);
+  padding: 0;
+  margin-bottom: 4px;
+}
+
+select,
+input,
+button {
+  font: inherit;
+  color: var(--w-text);
+}
+
+select,
+input {
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--w-border);
+  border-radius: var(--w-radius);
+  background: var(--w-bg);
+}
+
+.line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6em auto auto;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.line-total {
+  min-width: 7em;
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+button {
+  padding: 6px 12px;
+  border: 1px solid var(--w-border);
+  border-radius: var(--w-radius);
+  background: var(--w-bg);
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.remove {
+  padding: 4px 10px;
+}
+
+.add {
+  justify-self: start;
+}
+
+.primary {
+  background: var(--color-background-inverse, var(--w-text));
+  color: var(--color-text-inverse, var(--w-bg));
+  border-color: transparent;
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+select:focus-visible,
+input:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--color-ring-primary, #2563eb);
+  outline-offset: 2px;
+}
+
+.form-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 8px;
+  border-top: 1px solid var(--w-border);
+}
+
+.hint {
+  margin: 0;
+  font-size: 0.92em;
+}
+
+.ok {
+  margin: 0;
+  color: var(--w-success);
+}
+
+.ok strong {
+  color: var(--w-text);
+}
+
+.lines {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.lines td,
+.lines th {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--w-border);
+  text-align: left;
+}
+
+.lines .num {
+  text-align: right;
+}
+
+/* Narrow chats: the line total drops under the product. */
+@media (max-width: 420px) {
+  .line {
+    grid-template-columns: minmax(0, 1fr) 5em auto;
+  }
+  .line-total {
+    display: none;
+  }
+}

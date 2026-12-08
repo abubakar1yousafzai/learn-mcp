@@ -12,6 +12,7 @@ import { registerInviteMember } from "./tools/invite-member";
 import { registerListCompanyMembers } from "./tools/list-company-members";
 import { registerListMyCompanies } from "./tools/list-my-companies";
 import { registerListOrders } from "./tools/list-orders";
+import { registerOpenOrderForm } from "./tools/open-order-form";
 import { registerRemoveMember } from "./tools/remove-member";
 import { registerUpdateCompanySettings } from "./tools/update-company-settings";
 import { registerWidgetResources } from "./widgets/resources";
@@ -33,6 +34,7 @@ export function createServer(): McpServer {
   registerListOrders(server);
   registerGetSalesSummary(server);
   registerCreateOrder(server);
+  registerOpenOrderForm(server); // shows the order form; its button calls create_order
 
   // Search by meaning (pgvector): the company's policies and catalogue,
   // cited, or an honest "not covered".

@@ -55,7 +55,8 @@ describe("architecture", () => {
   it("every tool that touches Neon goes through forTenant", () => {
     const tools = Object.entries(sources).filter(([path]) => path.startsWith("../src/tools/"));
     for (const [path, text] of tools) {
-      if (/registerTool\(/.test(text) && /db\.query\(|\(db\)/.test(text)) {
+      // registerAppTool (MCP Apps) registers a tool too.
+      if (/register(App)?Tool\(/.test(text) && /db\.query\(|\(db\)/.test(text)) {
         expect(text, path).toMatch(/from\s+["']\.\.\/db\/tenant["']/);
       }
     }

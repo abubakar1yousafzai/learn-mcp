@@ -70,6 +70,7 @@ describe("tool contract", () => {
       "list_company_members",
       "list_my_companies",
       "list_orders",
+      "open_order_form",
       "remove_member",
       "search_sales_policy",
       "update_company_settings",
@@ -116,6 +117,7 @@ describe("tool contract", () => {
       ["compare_designs", { question: "customer_count" }],
       ["list_orders", {}],
       ["get_sales_summary", { group_by: "month" }],
+      ["open_order_form", {}],
       // This company has no policies loaded, so the search abstains: still a
       // result, not an error. (find_products, with no product embedded yet,
       // is a clear error instead; see test/tenancy/policy-search.test.ts.)

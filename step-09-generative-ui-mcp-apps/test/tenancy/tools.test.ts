@@ -100,6 +100,18 @@ const ATTEMPTS: Record<string, Attempt> = {
     expect(stolen.content[0].text).toMatch(/not one this tool made for you/);
   },
 
+  open_order_form: async (attacker, victim) => {
+    // Our own form: none of the victim's customers or products to choose.
+    await noTrace(attacker, victim, "open_order_form", {});
+    // Asking it to start with the victim's customer and product: their ids
+    // are real, just not ours, so the form starts empty, as for an unknown id.
+    const prefilled = await noTrace(attacker, victim, "open_order_form", {
+      customer_id: victim.only.customer_id,
+      items: [{ product_id: victim.only.product_id, quantity: 1 }],
+    });
+    expect(prefilled.structuredContent.prefill).toEqual({ customer_id: null, items: [] });
+  },
+
   create_order: async (attacker, victim) => {
     const before = await orderCount(victim);
     // The victim's customer, the victim's product, and our customer with the

@@ -4,6 +4,7 @@ import { tenantOf } from "../tenant/context";
 import { forTenant } from "../db/tenant";
 import { createOrder, OrderRefused, type CreatedOrder } from "../sales/create-order";
 import { storageError, toolError } from "./errors";
+import { createdOrderSchema as outputSchema } from "../schemas/sales";
 import { day, rowId } from "./inputs";
 
 // Records a new order for one of the company's customers. The first tool in
@@ -18,7 +19,8 @@ import { day, rowId } from "./inputs";
 // Today in UTC, as YYYY-MM-DD. Orders can't be dated in the future.
 const todayUtc = () => new Date().toISOString().slice(0, 10);
 
-const itemSchema = z.object({
+// Also used by open_order_form, for the products the form starts with.
+export const itemSchema = z.object({
   product_id: rowId("product_id").describe("From get_sales_summary (group_by product)."),
   quantity: z
     .number({ error: "quantity must be a whole number from 1 to 1000." })
@@ -44,24 +46,6 @@ const inputSchema = z.object({
     .describe("The products and how many of each. Prices are not given: each line is charged the product's current list price."),
 });
 
-const outputSchema = z.object({
-  order_id: z.number(),
-  order_no: z.string().describe("The new invoice number, like SO-10131."),
-  order_date: z.string(),
-  customer_id: z.number(),
-  customer: z.string(),
-  lines: z.array(
-    z.object({
-      product_id: z.number(),
-      product: z.string(),
-      quantity: z.number(),
-      unit_price: z.number().describe("Dollars: the list price when the order was created."),
-      line_total: z.number(),
-    }),
-  ),
-  total: z.number().describe("Dollars."),
-});
-
 const summary = (o: CreatedOrder) =>
   `Created ${o.order_no} (order ${o.order_id}) for ${o.customer} on ${o.order_date}, total $${o.total.toFixed(2)}:\n` +
   o.lines.map((l) => `- ${l.quantity} x ${l.product} at $${l.unit_price.toFixed(2)} = $${l.line_total.toFixed(2)}`).join("\n");
@@ -76,7 +60,8 @@ export function registerCreateOrder(server: McpServer): void {
         "and optionally the order date (default today). Each line is charged the product's current list price; " +
         "prices can't be set here. Find ids first with get_sales_summary (group_by customer or product). Confirm the " +
         "customer, products and quantities with the user before calling, because every call creates a new order. " +
-        "If a call fails without a clear refusal, check list_orders before trying again, so the order isn't created twice.",
+        "If a call fails without a clear refusal, check list_orders before trying again, so the order isn't created twice. " +
+        "To let the user fill in the order on a form instead, use open_order_form; its button calls this tool.",
       inputSchema,
       outputSchema,
       // Writes (not read only), but only adds: it never changes or removes
