@@ -63,7 +63,7 @@ export function registerFindProducts(server: McpServer): void {
       description:
         "Finds products in the user's company's catalogue by meaning, from each product's description, so the user " +
         "can describe a need rather than a name ('something for wiping spills'), and by words, so a product code or " +
-        "name ('4x6', '48mm') is found too. Returns the best matches with their id, category, list price, description " +
+        "name ('4x6', '48mm') is found too. Returns the best matches with their id, category, list price in dollars, description " +
         "and why each matched. Name every product you recommend by its name and id, and recommend only products " +
         "returned here. If abstained is true, the catalogue has nothing that fits: say so.",
       inputSchema,

@@ -46,7 +46,7 @@ describe("the skills extension", () => {
     expect(review.frontmatter.name).toBe("monthly-sales-review");
     expect(review.frontmatter.description).toMatch(/monthly sales review/i);
     expect(review.frontmatter.description.length).toBeLessThanOrEqual(1024);
-    expect(review.frontmatter.metadata).toEqual({ version: "1.0.0" });
+    expect(review.frontmatter.metadata).toEqual({ version: "1.1.0" });
     expect(review.resources.map((file: any) => file.uri).sort()).toEqual([
       REVIEW,
       "skill://stockroom/monthly-sales-review/references/narrative-template.md",
@@ -95,10 +95,36 @@ describe("the skills extension", () => {
     // real tool, so renaming a tool without updating the skill fails here.
     const tools = new Set((await call("tools/list")).result.tools.map((tool: any) => tool.name));
     const named = [...text.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map((match) => match[1]!);
-    const notTools = new Set(["group_by", "sales_threshold", "next_cursor"]); // argument and field names
+    const notTools = new Set(["group_by", "sales_threshold", "next_cursor", "fiscal_year_start_month"]); // argument and field names
     const toolNames = named.filter((name) => !notTools.has(name));
     expect(toolNames).toEqual(expect.arrayContaining(["get_sales_summary", "list_orders", "get_company_settings"]));
     for (const name of toolNames) expect(tools.has(name), `${name} is named in the skill but is not a tool`).toBe(true);
+  });
+});
+
+// ---- The tool descriptions and the skill, together --------------------------
+// A client that never loads a skill still sees every tool description, so
+// each description keeps its own every-call rules (units, limits, when to
+// confirm). Procedures across several tools live in the skill instead.
+
+describe("the tool descriptions, read without the skill", () => {
+  it("give the unit of every amount of money, and say the company currency never converts them", async () => {
+    const tools: { name: string; description: string }[] = (await call("tools/list")).result.tools;
+    const description = (name: string) => tools.find((tool) => tool.name === name)?.description ?? "";
+    for (const name of ["get_sales_summary", "list_orders", "answer_business_question", "find_products", "open_order_form", "create_order", "update_company_playbook"]) {
+      expect(description(name), name).toMatch(/dollars/);
+    }
+    expect(description("get_company_settings")).toMatch(/never convert/);
+  });
+
+  it("leave the monthly review procedure to the skill", async () => {
+    const tools: { name: string; description: string }[] = (await call("tools/list")).result.tools;
+    // update_company_playbook names "a monthly review" only to say what the
+    // sign-off steps it saves are for; it gives no procedure.
+    for (const { name, description } of tools) {
+      if (name === "update_company_playbook") continue;
+      expect(description, name).not.toMatch(/monthly (sales )?review/i);
+    }
   });
 });
 

@@ -19,8 +19,9 @@ export function registerGetCompanySettings(server: McpServer): void {
       title: "Get company settings",
       description:
         "Show the signed-in user's company settings: its currency, the month its fiscal year starts, and the order " +
-        "total at or above which a sale counts as large. Use it before you quote amounts, group sales into fiscal " +
-        "years, or call a sale large. If the company has no settings yet it says so; do not guess them.",
+        "total at or above which a sale counts as large. Use it before you call a sale large or count months by the " +
+        "fiscal year. The sales tools report money in dollars whatever this currency is: never convert their " +
+        "amounts with it. If the company has no settings yet it says so; do not guess them.",
       inputSchema,
       outputSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },

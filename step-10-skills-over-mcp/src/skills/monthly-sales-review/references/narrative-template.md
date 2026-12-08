@@ -8,7 +8,8 @@ The written part of the monthly sales review. It sits under the charts and the t
 ## Sales review: <Month YYYY>
 
 **Headline.** <Revenue> from <orders> orders (<units> units), <up or down X%> on <previous month>
-<and <up or down Y%> on <same month last year>, if there is one>.
+<and <up or down Y%> on <same month last year>, if there is one>. <Fiscal year to date: <revenue>
+(<first month> to <review month>), if the settings give the fiscal year start.>
 
 **What sold.** <Top product> led with <revenue> (<share>% of the month). <One sentence on the
 rest of the top five, or on a product that rose or fell a lot.>

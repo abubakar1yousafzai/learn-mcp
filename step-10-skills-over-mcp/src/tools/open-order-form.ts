@@ -51,7 +51,7 @@ export function registerOpenOrderForm(server: McpServer): void {
       title: "Open the order form",
       description:
         "Show an order-entry FORM where the user picks one of their company's customers, adds products and " +
-        "quantities, sees the total at list prices, and saves the order with a button. Use it whenever the user " +
+        "quantities, sees the total at list prices in dollars, and saves the order with a button. Use it whenever the user " +
         "wants to place, enter, add, start or record a new order: 'I want to place an order', 'new order for Acme', " +
         "'open the order form'. Pass customer_id and items for anything the user already named, so the form starts " +
         "filled in, and let the user check and finish it. This tool saves nothing; the form's button calls " +
