@@ -1,0 +1,8 @@
+# Migration files always use LF line endings, on every machine.
+#
+# db/migrate.ts records a checksum of each migration when it runs, and
+# refuses to go on if a file that already ran has changed. On Windows, Git
+# can turn LF into CRLF on checkout, which changes the bytes (and the
+# checksum) without anyone editing the SQL. Pinning .sql files to LF keeps
+# the checksum the same wherever the repo is cloned.
+*.sql text eol=lf

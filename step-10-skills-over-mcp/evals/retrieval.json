@@ -1,0 +1,77 @@
+{
+  "about": "Retrieval question set (book lesson 19.16). Six questions per company: five its policies answer, in the user's own words rather than the policy's, and one they don't. 'expect' is the passage that must come back in the top three (document id and line number in policies/<company>/), or 'abstain'. Scored by evals/score.ts, run by npm run eval:retrieval (real model) and test/retrieval-eval.test.ts (test embedder, in CI).",
+  "questions": [
+    {
+      "id": "a1",
+      "company": "company-a",
+      "question": "How big a discount can I offer a customer without checking with anyone?",
+      "expect": { "document": "discounts", "line": 4 }
+    },
+    {
+      "id": "a2",
+      "company": "company-a",
+      "question": "A cafe opened a box of our coffee cups and lids and wants to send it back. Can they?",
+      "expect": { "document": "returns", "line": 8 }
+    },
+    {
+      "id": "a3",
+      "company": "company-a",
+      "question": "A parcel arrived smashed. How long does the customer have to tell us?",
+      "expect": { "document": "returns", "line": 6 }
+    },
+    {
+      "id": "a4",
+      "company": "company-a",
+      "question": "How many days does an approved customer get to pay an invoice?",
+      "expect": { "document": "credit-terms", "line": 5 }
+    },
+    {
+      "id": "a5",
+      "company": "company-a",
+      "question": "A client's bill is two weeks overdue. Can I still ship their new order?",
+      "expect": { "document": "credit-terms", "line": 7 }
+    },
+    {
+      "id": "a6",
+      "company": "company-a",
+      "question": "What is the best way to train a new forklift driver?",
+      "expect": "abstain"
+    },
+    {
+      "id": "b1",
+      "company": "company-b",
+      "question": "Can I give a first-time buyer a price cut on their first order?",
+      "expect": { "document": "discounts", "line": 6 }
+    },
+    {
+      "id": "b2",
+      "company": "company-b",
+      "question": "Who has to sign off before I give more than 10 percent off?",
+      "expect": { "document": "discounts", "line": 5 }
+    },
+    {
+      "id": "b3",
+      "company": "company-b",
+      "question": "Do we charge anything when a customer sends back an item that isn't broken?",
+      "expect": { "document": "returns", "line": 5 }
+    },
+    {
+      "id": "b4",
+      "company": "company-b",
+      "question": "After a customer returns something, when do they get their money back?",
+      "expect": { "document": "returns", "line": 8 }
+    },
+    {
+      "id": "b5",
+      "company": "company-b",
+      "question": "What is the most a customer can owe us on account?",
+      "expect": { "document": "credit-terms", "line": 6 }
+    },
+    {
+      "id": "b6",
+      "company": "company-b",
+      "question": "Can you recommend a good restaurant for our team dinner on Friday?",
+      "expect": "abstain"
+    }
+  ]
+}
