@@ -18,13 +18,22 @@ import { forbidden, storageError } from "./errors";
 // One line of plain text: trimmed, 1 to `max` characters.
 // \p{Cc} covers control characters (line breaks, tabs, NUL); \p{Cf} covers
 // invisible format characters (zero-width spaces, bidirectional overrides).
+//
+// A refine, not .regex(): a .regex() becomes a "pattern" in the tool's JSON
+// Schema, and clients check that schema with their own regex engine. Python's
+// (ChatGPT's connector) has no \p{...} classes, so it refused the whole
+// tools/list and the connection failed. A refine runs only here, on the
+// server, and leaves the schema to plain lengths that every client reads.
+const PLAIN_LINE = /^[^\p{Cc}\p{Cf}]*$/u;
 const line = (field: string, max: number) =>
   z
     .string({ error: `${field} must be text.` })
     .trim()
     .min(1, { error: `${field} can't be empty.` })
     .max(max, { error: `${field} must be at most ${max} characters.` })
-    .regex(/^[^\p{Cc}\p{Cf}]*$/u, { error: `${field} must be one line of plain text, with no line breaks, tabs or invisible characters.` });
+    .refine((text) => PLAIN_LINE.test(text), {
+      error: `${field} must be one line of plain text, with no line breaks, tabs or invisible characters.`,
+    });
 
 const inputSchema = z.object({
   monthly_revenue_target: z

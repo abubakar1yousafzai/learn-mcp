@@ -110,6 +110,31 @@ describe("tool contract", () => {
     }
   });
 
+  // Clients check a tool's input against its JSON Schema with their own regex
+  // engine, and ChatGPT's connector is Python, whose `re` has no \p{...}
+  // classes, no lookbehind of varying length and no \k<name>. One such
+  // "pattern" in step 10 made ChatGPT refuse the whole tools/list. Keep every
+  // pattern to the syntax both JavaScript and Python read alike; stricter
+  // checks belong in a refine, which stays on the server.
+  it("uses only regex patterns every client can compile", async () => {
+    const message = await rpc("tools/list");
+    const patterns: string[] = [];
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) node.forEach(walk);
+      else if (node && typeof node === "object") {
+        for (const [key, value] of Object.entries(node)) {
+          if (key === "pattern" && typeof value === "string") patterns.push(value);
+          else walk(value);
+        }
+      }
+    };
+    for (const tool of message.result.tools) walk(tool.inputSchema);
+    for (const pattern of patterns) {
+      expect(pattern, pattern).not.toMatch(/\\[pP]\{|\(\?<[=!]|\\k</);
+      expect(() => new RegExp(pattern), pattern).not.toThrow(); // and valid without the u flag
+    }
+  });
+
   it("returns structured content and a short text summary from every tool", async () => {
     const calls: [string, Record<string, unknown>][] = [
       ["list_company_members", {}],
