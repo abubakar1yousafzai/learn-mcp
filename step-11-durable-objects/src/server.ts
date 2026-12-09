@@ -1,0 +1,77 @@
+import { McpServer } from "@modelcontextprotocol/server";
+import { registerAddPolicyDocument } from "./tools/add-policy-document";
+import { registerAddToDraft } from "./tools/add-to-draft";
+import { registerClearDraft } from "./tools/clear-draft";
+import { registerSubmitDraft } from "./tools/submit-draft";
+import { registerViewDraft } from "./tools/view-draft";
+import { registerAnswerBusinessQuestion } from "./tools/answer-business-question";
+import { registerCompareDesigns } from "./tools/compare-designs";
+import { registerCreateOrder } from "./tools/create-order";
+import { registerDescribeSchema } from "./tools/describe-schema";
+import { registerFindProducts } from "./tools/find-products";
+import { registerSearchSalesPolicy } from "./tools/search-sales-policy";
+import { registerGetSalesSummary } from "./tools/get-sales-summary";
+import { registerGetCompanySettings } from "./tools/get-company-settings";
+import { registerInviteMember } from "./tools/invite-member";
+import { registerListCompanyMembers } from "./tools/list-company-members";
+import { registerListMyCompanies } from "./tools/list-my-companies";
+import { registerListOrders } from "./tools/list-orders";
+import { registerOpenOrderForm } from "./tools/open-order-form";
+import { registerRemoveMember } from "./tools/remove-member";
+import { registerUpdateCompanyPlaybook } from "./tools/update-company-playbook";
+import { registerUpdateCompanySettings } from "./tools/update-company-settings";
+import { registerSkills } from "./skills/extension";
+import { registerWidgetResources } from "./widgets/resources";
+
+// Builds a brand-new MCP server. createMcpHandler calls this once per request,
+// so nothing from one request (or one user) can leak into the next. Business
+// data lives in Neon Postgres (see src/db/tenant.ts) and sign-in data in D1,
+// never in this server's memory.
+export function createServer(): McpServer {
+  const server = new McpServer({
+    name: "learn-mcp-step-11",
+    version: "1.0.0",
+  });
+
+  // Sales data in Neon: fixed SQL, scoped to the caller's company.
+  registerDescribeSchema(server);
+  registerAnswerBusinessQuestion(server);
+  registerCompareDesigns(server);
+  registerListOrders(server);
+  registerGetSalesSummary(server);
+  registerCreateOrder(server);
+  registerOpenOrderForm(server); // shows the order form; its button calls create_order
+
+  // The user's draft order, kept in their UserState Durable Object (step 11)
+  // so it lasts between messages, chats and clients; submit_draft saves it
+  // with create_order's logic.
+  registerAddToDraft(server);
+  registerViewDraft(server);
+  registerClearDraft(server);
+  registerSubmitDraft(server);
+
+  // Search by meaning (pgvector): the company's policies and catalogue,
+  // cited, or an honest "not covered".
+  registerSearchSalesPolicy(server);
+  registerFindProducts(server);
+  registerAddPolicyDocument(server); // admins only
+
+  // The company: which ones the user is in, its settings, and its people.
+  // The admin-only ones check the role themselves.
+  registerListMyCompanies(server);
+  registerGetCompanySettings(server);
+  registerUpdateCompanySettings(server);
+  registerUpdateCompanyPlaybook(server); // served as the company-playbook skill
+  registerListCompanyMembers(server);
+  registerInviteMember(server);
+  registerRemoveMember(server);
+
+  // The widgets (MCP Apps): pages the host shows with some tools' results.
+  registerWidgetResources(server);
+
+  // Skills over MCP: playbooks that teach the model how to use these tools
+  // for a job, such as the monthly sales review (src/skills/).
+  registerSkills(server);
+
+  return server;
+}

@@ -1,0 +1,69 @@
+// Helpers for errors the model can act on. A tool never throws to the
+// client: it returns isError: true with text that says what went wrong
+// and what to do next, so the model can fix its call or tell the user.
+//
+// Bad input never reaches these helpers. The SDK checks every call against
+// the tool's Zod schema first and returns the schema's message as a tool
+// error, which is why the schemas carry their own clear messages.
+
+import { EmbeddingError } from "../ai/vectors";
+import { errorForLog } from "../db/log-error";
+
+type ToolError = {
+  isError: true;
+  content: [{ type: "text"; text: string }];
+};
+
+export function toolError(text: string): ToolError {
+  return { isError: true, content: [{ type: "text", text }] };
+}
+
+// For a failure we did not expect (Neon unreachable, a timeout, a dropped
+// connection). What went wrong goes to the Worker's logs for us (without
+// rows); the model gets a plain message without internals, because tool
+// output is shown to users.
+// `retry` says what a safe retry looks like for this tool. For the read
+// tools, running the same call again is always safe; create_order passes its
+// own advice, because a blind retry could record an order twice.
+export function storageError(tool: string, error: unknown, retry = "Try the same call once more."): ToolError {
+  // errorForLog keeps the error's code and names, never a row's values.
+  console.error(JSON.stringify({ event: "tool_storage_error", tool, error: errorForLog(error) }));
+  return toolError(
+    `The sales database could not be reached just now. ${retry} ` +
+      "If it fails again, tell the user the sales data service is having trouble.",
+  );
+}
+
+// For a failure to reach the user's UserState Durable Object (step 11): the
+// draft order lives there. Retrying the same call is safe for every draft
+// tool, submit_draft included (the draft's id stops a second order).
+export function stateError(tool: string, error: unknown): ToolError {
+  console.error(JSON.stringify({ event: "tool_state_error", tool, error: errorForLog(error) }));
+  return toolError(
+    "The draft order could not be reached just now. Try the same call once more. " +
+      "If it fails again, tell the user drafts are having trouble.",
+  );
+}
+
+// For a failure to embed the user's text (Workers AI unreachable, over its
+// daily limit, or an answer that failed checkVectors). Only the kind of error
+// is logged: a Workers AI error could quote the text, which is the user's.
+export function embeddingError(tool: string, error: unknown): ToolError {
+  const kind = error instanceof EmbeddingError ? error.message : error instanceof Error ? error.name : typeof error;
+  console.error(JSON.stringify({ event: "tool_embedding_error", tool, error: kind }));
+  return toolError(
+    "The search service could not read the request just now. Try the same call once more. " +
+      "If it fails again, tell the user search is having trouble.",
+  );
+}
+
+// For a member calling an admin-only tool. The role was read from the member
+// table on this very request, so retrying can't help: the model is told not
+// to, and to send the user to an admin. Every admin tool uses this one
+// wording, starting "403 Forbidden:", so clients and tests can rely on it.
+export function forbidden(action: string): ToolError {
+  return toolError(
+    `403 Forbidden: only company admins can ${action}, and you are a member. ` +
+      "Do not retry. Tell the user to ask one of their company's admins.",
+  );
+}
