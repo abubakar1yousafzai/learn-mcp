@@ -156,4 +156,4 @@ The alarm itself isn't shown in the dashboard; code reads it with `getAlarm()`.
 
 **What I learned.** I learned how a Durable Object keeps a draft order that can be used from Claude and from ChatGPT. I also saw that we can put a rate limit in our own Worker.
 
-**What was hard and how I got past it.** The account had reached its limit of 10 Hyperdrive configs, so the new one for this step could not be created. I deleted `learn-mcp-step-06-db`, because step 06 had already been graded.
+**What was hard and how I got past it.** The account had reached its limit of 10 Hyperdrive configs, so the new one for this step could not be created. I deleted `learn-mcp-step-06-db`, because step 06 had already been completed and summit.
