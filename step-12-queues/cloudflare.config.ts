@@ -1,0 +1,166 @@
+import { bindings, defineConfig, exports, triggers } from "cf/config";
+// The Worker's main module, imported as a module (not a path) so cf's
+// generated types know its exports: the default handler and UserState.
+import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
+import type { ImportMessage } from "./src/schemas/imports.ts";
+
+// This Worker's configuration for the Cloudflare CLI (cf 1.0). Made from the
+// step 11 wrangler.jsonc with `cf migrate`, then finished by hand.
+//
+// Two things wrangler.jsonc held are not here, because the Vite bundler
+// (vite.config.mts) builds the Worker now:
+// - the "zod/v4" -> "zod" alias is `resolve.alias` in vite.config.mts (and in
+//   vitest.config.ts for the tests);
+// - Wrangler's Text rule for .md files is gone: the skill files and the
+//   widget pages are imported with Vite's `?raw` suffix, which gives the
+//   file's text as a string.
+//
+// Secrets are declared here (bindings.secret) but never written here. In
+// production they are set with `npx cf workers secrets update <NAME>`, which
+// you run yourself; locally they come from .dev.vars.
+export default defineConfig({
+  worker: {
+    name: "learn-mcp-step-12",
+    // The day this step was created, in UTC. No nodejs_compat flag: Node.js
+    // compatibility is on by default for dates from 2026-08-04.
+    compatibilityDate: "2026-12-10",
+    entrypoint,
+    observability: {
+      enabled: true,
+    },
+    env: {
+      // This Worker's public origin. Better Auth builds its issuer, endpoint
+      // and MCP resource URLs from it. .dev.vars overrides it with
+      // http://localhost:8787 for local dev.
+      BETTER_AUTH_URL: bindings.text("https://learn-mcp-step-12.fde-bootcamp.workers.dev"),
+      // Company identity providers Stockroom has approved for SSO, as a
+      // comma-separated list of https origins. Empty: no company SSO yet.
+      SSO_IDP_ORIGINS: bindings.text(""),
+      // Which embedder src/ai/embed.ts uses: "workers-ai" (bge-m3, the real
+      // model) or "test" (test-lexicon-v1, a fixed word list with no network,
+      // for unit tests and CI). Passages and questions must come from the same
+      // one, so every stored embedding records its model's name.
+      EMBEDDINGS: bindings.text("workers-ai"),
+      // Write-tool calls one user may make per minute, across every chat and
+      // client (src/state/user-state.ts). The tests raise it (vitest.config.ts).
+      WRITE_LIMIT_PER_MINUTE: bindings.text("20"),
+
+      // Signs Better Auth's sessions and OAuth state. A secret: declared here
+      // so it gets a type and a warning when missing, never given a value.
+      // No database secret: the Worker reaches Neon through Hyperdrive.
+      BETTER_AUTH_SECRET: bindings.secret(),
+
+      // Better Auth's database: users, sessions, companies, members and OAuth
+      // clients and tokens. Auth data only; business data is in Neon.
+      // Created with `npx cf d1 create learn-mcp-step-12-auth`. Its migration
+      // files are in ./migrations, the default folder of
+      //   npx cf d1 migrations apply <database id> --local   (then without --local)
+      AUTH_DB: bindings.d1({
+        name: "learn-mcp-step-12-auth",
+        id: "da4483ef-c31f-4f43-b688-b41fab96b333",
+      }),
+
+      // Business data: Neon's step-12 branch (production), through Hyperdrive,
+      // as the connector role stockroom_app, on the DIRECT host (no -pooler):
+      // Hyperdrive is the pool.
+      // Query caching is OFF (created with --caching-disabled): Hyperdrive
+      // keys a cached answer on the SQL text and its parameters, not on
+      // app.tenant_id, so a query that leans on row-level security would look
+      // the same for two companies and could be served to the wrong one.
+      // Writes also never purge the cache, so a new order would be missing for
+      // up to a minute.
+      // The id is not a secret; the password lives only in Hyperdrive.
+      // Locally, `npm run dev` uses
+      // CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE from .env
+      // (git-ignored) instead: step-12-dev, as stockroom_app.
+      HYPERDRIVE: bindings.hyperdrive({
+        id: "71de9676c2c24ac4bbdd8987ba50720b",
+      }),
+      // The dedicated database of one enterprise company, in its own Neon
+      // project (TENANCY.md), with its own Hyperdrive config
+      // (learn-mcp-step-12-db-enterprise-1, caching off). Which company uses
+      // it is a row in the tenants table; every database is listed in
+      // db/databases.ts.
+      HYPERDRIVE_ENTERPRISE_1: bindings.hyperdrive({
+        id: "76ec78292cfa4af2be06bab0da28c29e",
+      }),
+
+      // A cache of each company's settings and playbook (the source of truth
+      // is Neon). Keys always come from tenantKey(), e.g. org:<orgId>:settings,
+      // so two companies can never share an entry. Entries live 60 seconds and
+      // are deleted when an admin changes them.
+      CONFIG_CACHE: bindings.kv({
+        id: "930b66811abe4ff88dc0174ce500366a",
+      }),
+
+      // Per-user state (step 11): one UserState object per signed-in user in
+      // one company, named org:<orgId>:user:<userId> by
+      // src/state/user-state-client.ts. The class is this Worker's own export
+      // (see exports below).
+      USER_STATE: bindings.durableObject({
+        worker: "learn-mcp-step-12",
+        exportName: "UserState",
+      }),
+
+      // Workers AI, for embeddings: src/ai/embed.ts calls @cf/baai/bge-m3,
+      // which turns text into 1,024 numbers. No key in the Worker: the binding
+      // is authorised by the account the Worker is deployed to. The tests
+      // never call it (vitest.config.ts sets EMBEDDINGS to "test").
+      AI: bindings.ai({}),
+
+      // Background bulk imports (step 12), the producer side: the
+      // bulk_import_orders tool puts the CSV's rows on this queue in
+      // messages of 50 with env.ORDER_IMPORTS.sendBatch(), then answers at
+      // once. Created with
+      //   npx cf queues create --queue-name learn-mcp-step-12-order-imports
+      // The step number is in the name on purpose: a queue has one consumer,
+      // so a later step that copied this config with the same name would
+      // take this step's messages.
+      // Typed with the message schema (src/schemas/imports.ts), so a send
+      // with the wrong shape fails the typecheck.
+      ORDER_IMPORTS: bindings.queue<ImportMessage>({
+        name: "learn-mcp-step-12-order-imports",
+      }),
+    },
+    triggers: [
+      // The consumer side: Cloudflare calls this Worker's queue() handler
+      // (src/index.ts) with batches from the order-imports queue.
+      triggers.queue({
+        name: "learn-mcp-step-12-order-imports",
+        // Up to 5 messages (250 rows) per call. Each row is one small step
+        // in a database transaction, so a call stays well inside the
+        // Worker's CPU and time limits, and a retry repeats little work.
+        maxBatchSize: 5,
+        // Or after 5 seconds, whichever comes first, so a small import
+        // doesn't wait for a full batch.
+        maxBatchTimeout: 5,
+        // A message that keeps failing (the database is down) is tried 5
+        // times, then moved to the dead-letter queue instead of being lost.
+        maxRetries: 5,
+        // Wait 30 seconds before each retry, so a database blip has time to
+        // pass. The handler can ask for longer with msg.retry({ delaySeconds }).
+        retryDelay: 30,
+        // Where messages go after maxRetries. Created with
+        //   npx cf queues create --queue-name learn-mcp-step-12-order-imports-dlq
+        // Its own consumer (prompt 5) marks their rows failed, so the import
+        // still finishes. Without a consumer they would sit there until the
+        // queue's retention ran out (four days by default; 24 hours, the
+        // most, on Workers Free), then be deleted.
+        deadLetterQueue: "learn-mcp-step-12-order-imports-dlq",
+        // At most 2 batches at once. Imports for one company take that
+        // company's order-number lock, so more would mostly wait, and it
+        // keeps Hyperdrive connections free for /mcp calls.
+        maxConcurrency: 2,
+      }),
+    ],
+    exports: {
+      // The UserState Durable Object class, with SQLite storage (the only
+      // kind on Workers Free). This replaces wrangler.jsonc's `migrations`
+      // list: a later rename or delete is a change to this entry
+      // (state: "renamed" or "deleted"), never a new tag.
+      UserState: exports.durableObject({
+        storage: "sqlite",
+      }),
+    },
+  },
+});
