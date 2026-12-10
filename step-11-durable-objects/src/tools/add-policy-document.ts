@@ -6,6 +6,7 @@ import { replaceDocument } from "../policies/replace";
 import { splitRules } from "../policies/split";
 import { tenantOf } from "../tenant/context";
 import { embeddingError, forbidden, storageError, toolError } from "./errors";
+import { checkWriteLimit } from "./write-limit";
 
 // Lets a company admin add a policy document, or replace an earlier version
 // of it, so search_sales_policy can cite it. Admins only: a policy decides
@@ -78,6 +79,10 @@ export function registerAddPolicyDocument(server: McpServer): void {
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     async ({ document_id, title, text }, ctx) => {
+      // At most 20 writes per user per minute (src/tools/write-limit.ts).
+      const limited = await checkWriteLimit(ctx, "add_policy_document");
+      if (limited) return limited;
+
       const { orgId, userId, role } = tenantOf(ctx);
       if (role !== "admin") return forbidden("add or replace policy documents");
 

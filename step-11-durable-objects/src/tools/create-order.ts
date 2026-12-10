@@ -6,6 +6,7 @@ import { createOrder, OrderRefused, type CreatedOrder } from "../sales/create-or
 import { storageError, toolError } from "./errors";
 import { createdOrderSchema as outputSchema } from "../schemas/sales";
 import { day, rowId } from "./inputs";
+import { checkWriteLimit } from "./write-limit";
 
 // Records a new order for one of the company's customers. The first tool in
 // this server that writes.
@@ -72,6 +73,10 @@ export function registerCreateOrder(server: McpServer): void {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async ({ customer_id, order_date, items }, ctx) => {
+      // At most 20 writes per user per minute (src/tools/write-limit.ts).
+      const limited = await checkWriteLimit(ctx, "create_order");
+      if (limited) return limited;
+
       // Any member of the company may record orders; the company comes from
       // the token, never from the arguments.
       const { orgId } = tenantOf(ctx);

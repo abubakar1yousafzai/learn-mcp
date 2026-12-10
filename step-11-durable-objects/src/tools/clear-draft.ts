@@ -3,6 +3,7 @@ import { z } from "zod";
 import { draftResultSchema as outputSchema } from "../schemas/draft";
 import { userStateFor } from "../state/user-state-client";
 import { stateError } from "./errors";
+import { checkWriteLimit } from "./write-limit";
 
 // Throws away the user's draft order. Orders already saved are not touched.
 export function registerClearDraft(server: McpServer): void {
@@ -20,6 +21,10 @@ export function registerClearDraft(server: McpServer): void {
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     async (_args, ctx) => {
+      // At most 20 writes per user per minute (src/tools/write-limit.ts).
+      const limited = await checkWriteLimit(ctx, "clear_draft");
+      if (limited) return limited;
+
       const { stub, owner } = userStateFor(ctx);
       let had: boolean;
       try {

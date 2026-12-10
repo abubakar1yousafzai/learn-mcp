@@ -9,6 +9,7 @@ import { tenantOf } from "../tenant/context";
 import { draftText } from "./draft-text";
 import { stateError, storageError, toolError } from "./errors";
 import { rowId } from "./inputs";
+import { checkWriteLimit } from "./write-limit";
 
 // Adds a product to the user's draft order, kept in their UserState Durable
 // Object, so an order can be built over several messages (or chats, or
@@ -43,6 +44,10 @@ export function registerAddToDraft(server: McpServer): void {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async ({ product_id, quantity, customer_id }, ctx) => {
+      // At most 20 writes per user per minute (src/tools/write-limit.ts).
+      const limited = await checkWriteLimit(ctx, "add_to_draft");
+      if (limited) return limited;
+
       const { orgId } = tenantOf(ctx);
 
       // The ids must be this company's: checked in Neon before the draft changes.

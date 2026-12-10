@@ -3,6 +3,7 @@ import { z } from "zod";
 import { type SettingsWrite, settingsSchema, SettingsIncomplete, writeSettings } from "../settings/settings";
 import { tenantOf } from "../tenant/context";
 import { forbidden, storageError, toolError } from "./errors";
+import { checkWriteLimit } from "./write-limit";
 
 // The currencies the runtime knows (ISO 4217), so a typo like "USX" is
 // refused with a clear message instead of saved.
@@ -56,6 +57,10 @@ export function registerUpdateCompanySettings(server: McpServer): void {
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     async (change, ctx) => {
+      // At most 20 writes per user per minute (src/tools/write-limit.ts).
+      const limited = await checkWriteLimit(ctx, "update_company_settings");
+      if (limited) return limited;
+
       // The role was read from the member table for this request, so a
       // demoted admin is refused on their very next call.
       if (tenantOf(ctx).role !== "admin") return forbidden("change company settings");

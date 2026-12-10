@@ -4,6 +4,7 @@ import { getAuth } from "../auth/auth";
 import { errorForLog } from "../db/log-error";
 import { tenantOf } from "../tenant/context";
 import { forbidden, toolError } from "./errors";
+import { checkWriteLimit } from "./write-limit";
 
 // Invites someone into the caller's company. Better Auth's own
 // /organization/invite-member endpoint wants a signed-in browser session, not
@@ -57,6 +58,10 @@ export function registerInviteMember(server: McpServer): void {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ email: rawEmail, role }, ctx) => {
+      // At most 20 writes per user per minute (src/tools/write-limit.ts).
+      const limited = await checkWriteLimit(ctx, "invite_member");
+      if (limited) return limited;
+
       const { orgId, userId, role: callerRole } = tenantOf(ctx);
       if (callerRole !== "admin") return forbidden("invite people");
 

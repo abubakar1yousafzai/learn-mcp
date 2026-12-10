@@ -28,6 +28,10 @@ export default defineConfig({
           // test-lexicon-v1 (src/ai/test-embedder.ts): fixed numbers, no
           // network. Overrides "workers-ai" from wrangler.jsonc.
           EMBEDDINGS: "test",
+          // The suites make far more than 20 writes per user per minute on
+          // purpose (every tool, both ways). The rate-limit tests fill the
+          // window to this number themselves (test/write-limit.test.ts).
+          WRITE_LIMIT_PER_MINUTE: "1000",
           // The run's branch as the owner, for test code only (seeding, and
           // checking what the connector can't do). The Worker's own code
           // never reads it.

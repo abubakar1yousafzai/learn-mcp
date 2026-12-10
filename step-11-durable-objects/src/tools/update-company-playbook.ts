@@ -3,6 +3,7 @@ import { z } from "zod";
 import { PLAYBOOK_LIMITS, type PlaybookWrite, playbookSchema, writePlaybook } from "../playbook/playbook";
 import { tenantOf } from "../tenant/context";
 import { forbidden, storageError } from "./errors";
+import { checkWriteLimit } from "./write-limit";
 
 // Saves the company's sales playbook, which the server serves to that
 // company's users as the company-playbook skill (src/skills/).
@@ -93,6 +94,10 @@ export function registerUpdateCompanyPlaybook(server: McpServer): void {
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     async (change, ctx) => {
+      // At most 20 writes per user per minute (src/tools/write-limit.ts).
+      const limited = await checkWriteLimit(ctx, "update_company_playbook");
+      if (limited) return limited;
+
       // The role was read from the member table for this request, so a
       // demoted admin is refused on their very next call.
       if (tenantOf(ctx).role !== "admin") return forbidden("change the company playbook");

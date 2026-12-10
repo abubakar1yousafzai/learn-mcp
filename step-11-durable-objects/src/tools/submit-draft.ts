@@ -8,6 +8,7 @@ import { userStateFor } from "../state/user-state-client";
 import { tenantOf } from "../tenant/context";
 import { draftText } from "./draft-text";
 import { stateError, storageError, toolError } from "./errors";
+import { checkWriteLimit } from "./write-limit";
 
 // Saves the user's draft order as a real order in Neon, with the same logic
 // as create_order (src/sales/create-order.ts: the customer and products must
@@ -41,6 +42,10 @@ export function registerSubmitDraft(server: McpServer): void {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (_args, ctx) => {
+      // At most 20 writes per user per minute (src/tools/write-limit.ts).
+      const limited = await checkWriteLimit(ctx, "submit_draft");
+      if (limited) return limited;
+
       const { orgId } = tenantOf(ctx);
       const { stub, owner } = userStateFor(ctx);
 

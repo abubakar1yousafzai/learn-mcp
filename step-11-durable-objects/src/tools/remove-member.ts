@@ -4,6 +4,7 @@ import { getAuth } from "../auth/auth";
 import { errorForLog } from "../db/log-error";
 import { tenantOf } from "../tenant/context";
 import { forbidden, toolError } from "./errors";
+import { checkWriteLimit } from "./write-limit";
 
 // Removes a person from the caller's company. Like invite_member, it writes
 // through Better Auth's database adapter (the plugin's endpoint wants a
@@ -58,6 +59,10 @@ export function registerRemoveMember(server: McpServer): void {
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     async ({ email: rawEmail }, ctx) => {
+      // At most 20 writes per user per minute (src/tools/write-limit.ts).
+      const limited = await checkWriteLimit(ctx, "remove_member");
+      if (limited) return limited;
+
       const { orgId, userId, role } = tenantOf(ctx);
       if (role !== "admin") return forbidden("remove people");
 

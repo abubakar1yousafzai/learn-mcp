@@ -42,8 +42,33 @@ export type SubmitStart =
   | { kind: "no_customer"; draft: Draft }
   | { kind: "ready"; draft: Draft & { customer_id: number } };
 
+export type WriteCheck = { allowed: true } | { allowed: false; retry_after_seconds: number; limit: number };
+
 const OWNER_KEY = "owner";
 const DRAFT_KEY = "draft";
+const WRITES_KEY = "writes";
+
+// The write rate limit (step 11, prompt 5): at most WRITE_LIMIT_PER_MINUTE
+// (20, from wrangler.jsonc) write-tool calls per user in any minute. A
+// sliding window: the object keeps the times of the user's last allowed
+// writes, so 20 calls in the last second of one minute and 20 more in the
+// first second of the next can't both pass, as they could with a fixed
+// "per calendar minute" counter.
+export const WRITE_WINDOW_MS = 60_000;
+
+// A draft nobody has touched for this long is cleared by the object's alarm
+// (step 11, prompt 6), so abandoned drafts don't sit in storage forever.
+export const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_WRITE_LIMIT = 20;
+
+// The limit from the Worker's vars. Anything that isn't a whole number from 1
+// up falls back to 20, so a typo can't switch the limit off. The tests set a
+// high one (vitest.config.ts), because they make many writes per minute on
+// purpose; the rate-limit tests fill the window themselves.
+function writeLimit(env: Env): number {
+  const n = Number(env.WRITE_LIMIT_PER_MINUTE);
+  return Number.isInteger(n) && n >= 1 ? n : DEFAULT_WRITE_LIMIT;
+}
 
 export class UserState extends DurableObject<Env> {
   // Defence in depth. The name already comes only from the verified company
@@ -70,13 +95,45 @@ export class UserState extends DurableObject<Env> {
     return this.claim(caller);
   }
 
+  // Counts one write for this user, if the limit allows it. Called at the
+  // start of every write tool, before it changes anything. Read, decide and
+  // write happen with no await between them, and the object runs one call at
+  // a time, so two calls arriving together (two chats, Claude and ChatGPT)
+  // can't both take the last place. A refused call is not counted, so
+  // waiting the time it gives is always enough.
+  async hitWrite(caller: StateOwner): Promise<WriteCheck> {
+    this.claim(caller);
+    const kv = this.ctx.storage.kv;
+    const now = Date.now();
+    const limit = writeLimit(this.env);
+    const recent = (kv.get<number[]>(WRITES_KEY) ?? []).filter((at) => at > now - WRITE_WINDOW_MS);
+    if (recent.length >= limit) {
+      // Places free up as the oldest writes leave the window. The one that
+      // frees a place is the (length - limit + 1)th oldest.
+      const sorted = [...recent].sort((a, b) => a - b);
+      const frees = sorted[recent.length - limit]!;
+      return { allowed: false, retry_after_seconds: Math.max(1, Math.ceil((frees + WRITE_WINDOW_MS - now) / 1000)), limit };
+    }
+    kv.put(WRITES_KEY, [...recent, now]);
+    // Make sure an alarm will tidy up once this write leaves the window, so
+    // an object that only ever counted writes doesn't keep them forever. An
+    // alarm already set (a draft's, 24 hours out) is later and does it too.
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(now + WRITE_WINDOW_MS);
+    return { allowed: true };
+  }
+
   private readDraft(): Draft | null {
     return this.ctx.storage.kv.get<Draft>(DRAFT_KEY) ?? null;
   }
 
-  private saveDraft(draft: Draft): Draft {
-    const saved = { ...draft, updated_at: new Date().toISOString() };
+  // Every change to the draft moves its alarm to 24 hours from now. One
+  // alarm per object: setAlarm replaces the earlier one, so touching the
+  // draft always pushes the cleanup back.
+  private async saveDraft(draft: Draft): Promise<Draft> {
+    const now = Date.now();
+    const saved = { ...draft, updated_at: new Date(now).toISOString() };
     this.ctx.storage.kv.put(DRAFT_KEY, saved);
+    await this.ctx.storage.setAlarm(now + DRAFT_TTL_MS);
     return saved;
   }
 
@@ -87,7 +144,7 @@ export class UserState extends DurableObject<Env> {
 
   // Adds a product (or more of one already there) and, if given, sets the
   // customer. Starts a draft with a new id when there is none.
-  addItem(caller: StateOwner, add: DraftAddition): AddResult {
+  async addItem(caller: StateOwner, add: DraftAddition): Promise<AddResult> {
     this.claim(caller);
     const current = this.readDraft();
     if (current?.status === "submitting") {
@@ -125,7 +182,7 @@ export class UserState extends DurableObject<Env> {
     }
 
     const customer = add.customer ? { customer_id: add.customer.id, customer: add.customer.name } : {};
-    return { ok: true, draft: this.saveDraft({ ...draft, ...customer, items }) };
+    return { ok: true, draft: await this.saveDraft({ ...draft, ...customer, items }) };
   }
 
   // Removes the draft. Returns whether there was one.
@@ -140,12 +197,12 @@ export class UserState extends DurableObject<Env> {
   // "submitting", so it can't change while Neon saves it. A draft that is
   // already submitting (an earlier submit whose result was lost) is handed
   // back as is, with the same draft_id, so Neon finds the order it made.
-  startSubmit(caller: StateOwner): SubmitStart {
+  async startSubmit(caller: StateOwner): Promise<SubmitStart> {
     this.claim(caller);
     const draft = this.readDraft();
     if (!draft || draft.items.length === 0) return { kind: "empty" };
     if (draft.customer_id === null) return { kind: "no_customer", draft };
-    const submitting = draft.status === "submitting" ? draft : this.saveDraft({ ...draft, status: "submitting" });
+    const submitting = draft.status === "submitting" ? draft : await this.saveDraft({ ...draft, status: "submitting" });
     return { kind: "ready", draft: { ...submitting, customer_id: draft.customer_id } };
   }
 
@@ -158,10 +215,47 @@ export class UserState extends DurableObject<Env> {
 
   // Neon refused the order (an unknown product, say): nothing was saved, so
   // the draft opens again for the user to fix.
-  abortSubmit(caller: StateOwner, draftId: string): Draft | null {
+  async abortSubmit(caller: StateOwner, draftId: string): Promise<Draft | null> {
     this.claim(caller);
     const draft = this.readDraft();
     if (draft?.draft_id !== draftId) return draft;
     return this.saveDraft({ ...draft, status: "open" });
+  }
+
+  // The alarm (step 11, prompt 6). Cloudflare wakes the object at the time
+  // set by setAlarm, even if no request has come for a day, and runs this.
+  // It runs at least once (a retry after a crash can run it twice), so it
+  // only ever looks at what is stored now and does what is still due:
+  //   - a draft touched less than 24 hours ago stays, and the alarm moves to
+  //     24 hours after that touch;
+  //   - an older draft is cleared, even one stuck "submitting" (if Neon had
+  //     saved it, the order is there; submit_draft only ever adds);
+  //   - with no draft left, the object waits for its last write to leave the
+  //     rate-limit window, then deletes all its storage. It then costs
+  //     nothing, and the next call from this user starts it fresh.
+  async alarm(): Promise<void> {
+    const kv = this.ctx.storage.kv;
+    const now = Date.now();
+
+    const draft = this.readDraft();
+    if (draft) {
+      const due = Date.parse(draft.updated_at) + DRAFT_TTL_MS;
+      if (due > now) {
+        await this.ctx.storage.setAlarm(due);
+        return;
+      }
+      kv.delete(DRAFT_KEY);
+      const owner = kv.get<StateOwner>(OWNER_KEY);
+      // Ids only, never what was in the draft.
+      console.log(JSON.stringify({ event: "draft_expired", orgId: owner?.orgId ?? null, userId: owner?.userId ?? null, draftId: draft.draft_id }));
+    }
+
+    const writes = (kv.get<number[]>(WRITES_KEY) ?? []).filter((at) => at > now - WRITE_WINDOW_MS);
+    if (writes.length > 0) {
+      await this.ctx.storage.setAlarm(Math.max(...writes) + WRITE_WINDOW_MS);
+      return;
+    }
+    // Nothing left worth keeping. deleteAll also removes the alarm.
+    await this.ctx.storage.deleteAll();
   }
 }

@@ -129,7 +129,10 @@
     // model) or "test" (test-lexicon-v1, a fixed word list with no network,
     // for unit tests and CI). Passages and questions must come from the same
     // one, so every stored embedding records its model's name.
-    "EMBEDDINGS": "workers-ai"
+    "EMBEDDINGS": "workers-ai",
+    // Write-tool calls one user may make per minute, across every chat and
+    // client (src/state/user-state.ts). The tests raise it (vitest.config.ts).
+    "WRITE_LIMIT_PER_MINUTE": "20"
   },
   "observability": {
     "enabled": true
