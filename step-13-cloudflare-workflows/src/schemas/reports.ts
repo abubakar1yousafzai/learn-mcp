@@ -1,0 +1,77 @@
+import { z } from "zod";
+import { tenantEnvelopeSchema } from "../tenant/names";
+
+// Sales reports (step 13): the Workflow's params, the order lines it reads,
+// and the totals it saves to the sales_reports table (migration 0015).
+
+export const REPORT_LIMITS = {
+  // Order lines per page. A page is one step: small enough that parsing it
+  // stays inside the Free plan's 10 ms of CPU per step, and its result far
+  // below the 1 MiB a step may return (500 lines is about 50 KB).
+  pageSize: 500,
+  // At most 40 pages (20,000 lines) per report. More fails the report with a
+  // reason rather than growing past the Workflow's step and state limits.
+  maxPages: 40,
+  // Products and customers kept in a saved report, best first.
+  topProducts: 20,
+  topCustomers: 20,
+} as const;
+
+const firstOfMonth = z.iso.date().refine((d) => d.endsWith("-01"), "must be the first day of a month");
+
+// What start_sales_report passes to the Workflow (prompt 4). Every value was
+// made by the tool from the verified token, never from tool input: the
+// envelope is the company, user and request, and the report id is new. The
+// Workflow parses this before it uses it, and re-checks the user's
+// membership in its first step.
+export const reportParamsSchema = z.strictObject({
+  tenant: tenantEnvelopeSchema,
+  reportId: z.uuid(),
+  periodStart: firstOfMonth,
+  periodEnd: firstOfMonth,
+});
+export type ReportParams = z.infer<typeof reportParamsSchema>;
+
+// One line of one order, as a page step returns it. Money is in cents so
+// adding up thousands of lines never drifts the way decimals would.
+export type OrderLine = {
+  orderId: number;
+  productId: number;
+  customerId: number;
+  month: string; // "2026-03"
+  productName: string;
+  customerName: string;
+  units: number;
+  cents: number;
+};
+
+// What a page step returns: its lines, and where the next page starts
+// (null when this was the last one).
+export type OrderPage = {
+  lines: OrderLine[];
+  next: { orderId: number; productId: number } | null;
+};
+
+export const reportTotalsSchema = z.object({
+  orders: z.number().int(),
+  units: z.number().int(),
+  revenueCents: z.number().int(),
+  // Every month in the period, oldest first, including months with no sales.
+  byMonth: z.array(
+    z.object({ month: z.string(), orders: z.number().int(), units: z.number().int(), revenueCents: z.number().int() }),
+  ),
+  // Best sellers by revenue, at most REPORT_LIMITS.topProducts.
+  byProduct: z.array(
+    z.object({ productId: z.number().int(), name: z.string(), units: z.number().int(), revenueCents: z.number().int() }),
+  ),
+  // Best customers by revenue, at most REPORT_LIMITS.topCustomers.
+  byCustomer: z.array(
+    z.object({ customerId: z.number().int(), name: z.string(), orders: z.number().int(), revenueCents: z.number().int() }),
+  ),
+});
+export type ReportTotals = z.infer<typeof reportTotalsSchema>;
+
+// What a finished run returns as its output (instance.status().output).
+export type ReportOutcome =
+  | { status: "awaiting_approval"; reportId: string }
+  | { status: "refused" | "failed"; reportId: string; reason: string };

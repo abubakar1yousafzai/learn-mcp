@@ -1,0 +1,13 @@
+{
+  "documents": [
+    { "document_id": "discounts", "file": "discounts.md", "counts": true },
+    { "document_id": "returns", "file": "returns.md", "counts": true },
+    { "document_id": "credit-terms", "file": "credit-terms.md", "counts": true },
+    {
+      "document_id": "discounts-2025",
+      "file": "discounts-2025.md",
+      "counts": false,
+      "reason": "Replaced by discounts.md on 2026-01-01. The sales manager says it no longer counts."
+    }
+  ]
+}
