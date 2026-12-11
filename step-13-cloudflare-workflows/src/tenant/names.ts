@@ -59,3 +59,23 @@ export function tenantEnvelope(ctx: ServerContext): TenantEnvelope {
   const { orgId, userId, requestId } = tenantOf(ctx);
   return { orgId, userId, requestId };
 }
+
+// A Workflow instance id (step 13), for a run this request starts or looks up:
+//   tenantWorkflowId(ctx, runId)   org_<orgId>_run_<runId>
+// Instance ids allow only letters, digits, "-" and "_" and at most 100
+// characters, so ":" can't separate the parts here as it does in KV keys.
+// The company still comes first, from the verified context, so a run id
+// taken from tool input can only ever name a run of the caller's company.
+const WORKFLOW_ID = /^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,99}$/;
+
+export function workflowInstanceId(orgId: string, runId: string): string {
+  const id = `org_${orgId}_run_${runId}`;
+  if (!WORKFLOW_ID.test(id)) {
+    throw new Error(`Can't make a Workflow instance id for company ${JSON.stringify(orgId)} and run ${JSON.stringify(runId)}.`);
+  }
+  return id;
+}
+
+export function tenantWorkflowId(ctx: ServerContext, runId: string): string {
+  return workflowInstanceId(tenantOf(ctx).orgId, runId);
+}

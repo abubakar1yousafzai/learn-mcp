@@ -1,0 +1,98 @@
+import type { McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import { lastWholeMonth, periodEnding, RunNotStarted, startReportRun } from "../reports/runs";
+import { type ReportStarted, reportStartedSchema as outputSchema } from "../schemas/reports";
+import { storageError, toolError } from "./errors";
+import { checkWriteLimit } from "./write-limit";
+
+// Starts a sales report for the signed-in user, and answers at once with the
+// run id. The report is built in the background by the generate_sales_report
+// Workflow (src/reports/workflow.ts): a year of orders read in pages, totals
+// by month, product and customer, saved to Neon for this user. A tool call
+// is too short and too fragile for that; the Workflow saves each finished
+// step, so a failure retries only the step that failed.
+//
+// Any member may start one: it only reads the company's sales. Publishing it
+// needs a company admin's approval (prompt 5).
+
+const inputSchema = z.object({
+  end_month: z
+    .string()
+    // Plain syntax on purpose: clients check this pattern with their own
+    // regex engines (see test/stateless.test.ts).
+    .regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/, { error: "end_month must look like 2026-11 (year, then month)." })
+    .optional()
+    .describe(
+      "The last month the report covers, as YYYY-MM, for the 12 months ending with it. " +
+        "Leave it out for the 12 months up to last month (the last whole month).",
+    ),
+});
+
+export function registerStartSalesReport(server: McpServer): void {
+  server.registerTool(
+    "start_sales_report",
+    {
+      title: "Start sales report",
+      description:
+        "Start a yearly sales report for the user's company: 12 months of orders, with totals by month, product and " +
+        "customer and a short summary. It returns a run_id right away and builds the report in the background, which " +
+        "takes from a few seconds to a minute; follow it with get_report_status. Every call starts a new report, so " +
+        "don't call it twice for the same period: if a call fails without a clear answer, check get_report_status " +
+        "first. For a quick look at sales without a saved report, use get_sales_summary instead.",
+      inputSchema,
+      outputSchema,
+      // Writes a new report record and starts a run (not read only), but
+      // changes or removes nothing that exists (not destructive). Two calls
+      // are two reports (not idempotent). Only this company's data (not open
+      // world).
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async ({ end_month }, ctx) => {
+      // Starting a run counts as one write in the per-user limit.
+      const limited = await checkWriteLimit(ctx, "start_sales_report");
+      if (limited) return limited;
+
+      const latest = lastWholeMonth();
+      const endMonth = end_month ?? latest;
+      if (endMonth > latest) {
+        return toolError(
+          `end_month ${endMonth} is not over yet. The latest month a report can end with is ${latest}. ` +
+            "Call again with that or an earlier month, or leave end_month out.",
+        );
+      }
+      if (endMonth < "2000-01") return toolError("end_month must be 2000-01 or later.");
+      const period = periodEnding(endMonth);
+
+      let runId: string;
+      try {
+        ({ runId } = await startReportRun(ctx, period));
+      } catch (error) {
+        if (error instanceof RunNotStarted) {
+          return toolError(
+            "The report could not be started just now, and nothing was done. Try the same call once more. " +
+              "If it fails again, tell the user reports are having trouble.",
+          );
+        }
+        return storageError("start_sales_report", error, "Nothing was started, so the same call is safe to make once more.");
+      }
+
+      const started: ReportStarted = {
+        run_id: runId,
+        status: "running",
+        period_start: period.periodStart.slice(0, 7),
+        period_end: endMonth,
+      };
+      return {
+        content: [
+          {
+            type: "text",
+            text:
+              `Sales report ${runId} started for ${started.period_start} to ${started.period_end}. It is being built in ` +
+              "the background; check on it with get_report_status.",
+          },
+        ],
+        structuredContent: started,
+      };
+    },
+  );
+}

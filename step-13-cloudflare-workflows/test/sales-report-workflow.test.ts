@@ -5,6 +5,7 @@ import { seedCompany } from "../db/seed";
 import { readOrdersPage, saveReport, startReport } from "../src/reports/store";
 import { computeTotals, monthsBetween } from "../src/reports/totals";
 import type { OrderLine, ReportOutcome, ReportParams, ReportTotals } from "../src/schemas/reports";
+import { workflowInstanceId } from "../src/tenant/names";
 import { removeFromCompany, signUpAndGetToken, type TestUser } from "./auth-helpers";
 import { withOwnerDb } from "./owner-db";
 
@@ -37,7 +38,7 @@ async function runReport(
   params: ReportParams,
   prepare?: Parameters<Awaited<ReturnType<typeof introspectWorkflowInstance>>["modify"]>[0],
 ): Promise<ReportOutcome> {
-  const id = `org_${params.tenant.orgId}_${params.reportId}`;
+  const id = workflowInstanceId(params.tenant.orgId, params.reportId);
   await using instance = await introspectWorkflowInstance(workflow(), id);
   if (prepare) await instance.modify(prepare);
   await workflow().create({ id, params });

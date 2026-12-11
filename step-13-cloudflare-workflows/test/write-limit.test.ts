@@ -39,6 +39,8 @@ const WRITE_ARGS: Record<string, Record<string, unknown>> = {
   remove_member: { email: "limit-probe@example.com" },
   // A wrong header: valid for the schema, refused by the tool, never queued.
   bulk_import_orders: { csv: "limit,probe" },
+  // A month not over yet: valid for the schema, refused by the tool, never started.
+  start_sales_report: { end_month: "2999-01" },
 };
 
 beforeAll(async () => {

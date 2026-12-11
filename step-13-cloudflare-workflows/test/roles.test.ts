@@ -61,7 +61,7 @@ describe("what the connector may do", () => {
     }
   });
 
-  it("may insert orders and order lines, save company settings and playbooks, replace policy documents, record imports, and nothing else", async () => {
+  it("may insert orders and order lines, save company settings and playbooks, replace policy documents, record imports and reports, and nothing else", async () => {
     const { rows } = await withOwnerDb((db) =>
       db.query<{ table_name: string; privilege_type: string }>(
         `select table_name, privilege_type from information_schema.role_table_grants
@@ -90,6 +90,10 @@ describe("what the connector may do", () => {
       { table_name: "policy_documents", privilege_type: "UPDATE" },
       { table_name: "policy_passages", privilege_type: "DELETE" },
       { table_name: "policy_passages", privilege_type: "INSERT" },
+      // start_sales_report records a report, and the generate_sales_report
+      // Workflow moves it along and saves its totals (0015). No DELETE.
+      { table_name: "sales_reports", privilege_type: "INSERT" },
+      { table_name: "sales_reports", privilege_type: "UPDATE" },
     ]);
   });
 });

@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { TestUser } from "../auth-helpers";
 import { withEnterpriseOwnerDb, withOwnerDb } from "../owner-db";
 import type { ImportMessage } from "../../src/schemas/imports";
+import type { ReportParams } from "../../src/schemas/reports";
 import { type Company, expectNoTraceOf, orderCount, type Pair, POLICY_RULES, rpc, tool, twoCompanies } from "./fixtures";
 
 // Every tool, used by one company's admin (the most powerful caller) to try
@@ -322,6 +323,59 @@ const ATTEMPTS: Record<string, Attempt> = {
     // The victim still sees it.
     const theirs = await tool(victim.admin, "get_import_status", { import_id: victimImport });
     expect(theirs.structuredContent.import).toMatchObject({ import_id: victimImport, total_rows: 1 });
+  },
+
+  start_sales_report: async (attacker, victim) => {
+    // Arguments that name the victim: the run is still the attacker's, its
+    // params carry the attacker's envelope and instance id, and the victim
+    // gets no report. (The Workflow is captured here, not run: what it does
+    // is tested in test/sales-report-workflow.test.ts.)
+    const reportsOf = (company: Company) =>
+      (company.label === "A" ? withOwnerDb : withEnterpriseOwnerDb)(async (db) =>
+        (await db.query<{ n: number }>("select count(*)::int as n from sales_reports where org_id = $1", [company.admin.orgId])).rows[0]!.n,
+      );
+    const victimBefore = await reportsOf(victim);
+    const attackerBefore = await reportsOf(attacker);
+    const created: { id?: string; params?: ReportParams }[] = [];
+    const spy = vi.spyOn(env.SALES_REPORT, "create").mockImplementation(async (options) => {
+      created.push(options as { id?: string; params?: ReportParams });
+      return {} as WorkflowInstance; // the tool doesn't read the instance
+    });
+    try {
+      const result = await noTrace(attacker, victim, "start_sales_report", {});
+      expect(result.isError, JSON.stringify(result)).not.toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(created).toHaveLength(1);
+    expect(created[0]!.id).toMatch(new RegExp(`^org_${attacker.admin.orgId}_run_`));
+    expect(created[0]!.params!.tenant).toMatchObject({ orgId: attacker.admin.orgId, userId: attacker.admin.userId });
+    expect(await reportsOf(attacker)).toBe(attackerBefore + 1);
+    expect(await reportsOf(victim)).toBe(victimBefore);
+  },
+
+  get_report_status: async (attacker, victim) => {
+    // The victim's admin starts a report of their own (the Workflow captured,
+    // not run), then the attacker asks for it by its real run id.
+    const spy = vi.spyOn(env.SALES_REPORT, "create").mockResolvedValue({} as WorkflowInstance);
+    let victimRun = "";
+    try {
+      const started = await tool(victim.admin, "start_sales_report", {});
+      expect(started.isError, JSON.stringify(started)).not.toBe(true);
+      victimRun = started.structuredContent.run_id;
+    } finally {
+      spy.mockRestore();
+    }
+    // Their real id: the same "not found" as an id that never existed.
+    const guessed = await noTrace(attacker, victim, "get_report_status", { run_id: victimRun });
+    expect(guessed.isError).toBe(true);
+    expect(guessed.content[0].text).toMatch(/No sales report .* was found among your reports/);
+    // The list: only the attacker's own reports.
+    const listed = await noTrace(attacker, victim, "get_report_status", {});
+    expect(JSON.stringify(listed)).not.toContain(victimRun);
+    // The victim still sees it.
+    const theirs = await tool(victim.admin, "get_report_status", { run_id: victimRun });
+    expect(theirs.structuredContent.report).toMatchObject({ run_id: victimRun, status: "running" });
   },
 
   list_company_members: async (attacker, victim) => {

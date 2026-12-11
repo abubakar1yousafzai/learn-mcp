@@ -134,6 +134,7 @@ const READ_CALLS: [string, Record<string, unknown>][] = [
   ["list_orders", { limit: 50 }],
   ["open_order_form", {}],
   ["get_import_status", {}],
+  ["get_report_status", {}],
 ];
 
 // Runs every read call, following list_orders' cursor to the end.
@@ -288,7 +289,7 @@ describe("what row-level security doesn't cover (lesson 19.10)", () => {
           order by c.relname`,
       ),
     );
-    expect(rows.map((row) => row.name)).toEqual(expect.arrayContaining([...TABLES, "company_settings", "company_playbook", "tenants", "policy_documents", "policy_passages", "imports", "import_rows"]),
+    expect(rows.map((row) => row.name)).toEqual(expect.arrayContaining([...TABLES, "company_settings", "company_playbook", "tenants", "policy_documents", "policy_passages", "imports", "import_rows", "sales_reports"]),
     );
     for (const row of rows) expect(row, row.name).toEqual({ name: row.name, enabled: true, forced: true, policy: true });
   });

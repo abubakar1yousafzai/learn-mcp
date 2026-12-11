@@ -69,6 +69,7 @@ describe("tool contract", () => {
       "find_products",
       "get_company_settings",
       "get_import_status",
+      "get_report_status",
       "get_sales_summary",
       "invite_member",
       "list_company_members",
@@ -77,6 +78,7 @@ describe("tool contract", () => {
       "open_order_form",
       "remove_member",
       "search_sales_policy",
+      "start_sales_report",
       "submit_draft",
       "update_company_playbook",
       "update_company_settings",
@@ -95,8 +97,10 @@ describe("tool contract", () => {
     //   clear_draft              deletes the user's draft; again there is nothing to delete
     //   submit_draft             saves the draft as an order; again returns the same order
     //   bulk_import_orders       queues new orders; the same file twice is two imports
+    //   start_sales_report       starts a new report run; twice is two reports
     const writes: Record<string, object> = {
       bulk_import_orders: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      start_sales_report: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       create_order: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       invite_member: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       update_company_settings: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
@@ -162,6 +166,7 @@ describe("tool contract", () => {
       ["open_order_form", {}],
       ["view_draft", {}],
       ["get_import_status", {}],
+      ["get_report_status", {}],
       // This company has no policies loaded, so the search abstains: still a
       // result, not an error. (find_products, with no product embedded yet,
       // is a clear error instead; see test/tenancy/policy-search.test.ts.)
