@@ -37,7 +37,10 @@ export async function forTenant<T>(ctx: ServerContext, work: (db: Client) => Pro
 }
 
 // The same, for a company id already known to be verified. forTenant is the
-// one tools use; this one exists for the tests.
+// one tools use. This one is for the tests and for background work (the
+// step 12 queue consumer), which has no request: it passes the company and
+// database it has just checked (resolveEnvelope, or placementOf for the
+// dead-letter queue), never values read from a message unchecked.
 export async function withTenant<T>(
   orgId: string,
   work: (db: Client) => Promise<T>,

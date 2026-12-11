@@ -3,6 +3,7 @@ import { getAuth } from "./auth/auth";
 import { authPage } from "./auth/pages";
 import { errorForLog } from "./db/log-error";
 import { handler } from "./handler";
+import { consumeDeadLetterBatch, consumeImportBatch, isDeadLetterQueue } from "./imports/consume";
 import { resolveTenant, toAuthInfo } from "./tenant/context";
 
 // The Durable Object class must be exported from the Worker's main module,
@@ -121,5 +122,15 @@ export default {
     }
 
     return new Response("Not found", { status: 404 });
+  },
+
+  // Background bulk imports (step 12). Cloudflare calls this with batches
+  // from the order-imports queue and from its dead-letter queue (both
+  // triggers are in cloudflare.config.ts). Each message is acked or retried
+  // on its own inside src/imports/consume.ts, so this never throws a whole
+  // batch back.
+  async queue(batch) {
+    if (isDeadLetterQueue(batch.queue)) await consumeDeadLetterBatch(batch);
+    else await consumeImportBatch(batch);
   },
 } satisfies ExportedHandler<Env>;

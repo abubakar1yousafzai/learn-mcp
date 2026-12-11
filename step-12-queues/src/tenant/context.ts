@@ -3,6 +3,7 @@ import { z } from "zod";
 import { DATABASES, type DatabaseBinding } from "../../db/databases";
 import { getAuth } from "../auth/auth";
 import { placementOf } from "../db/router";
+import type { TenantEnvelope } from "./names";
 
 // The verified access-token claims requireMcpAuth hands us.
 type Claims = Record<string, unknown>;
@@ -78,6 +79,16 @@ export async function resolveTenant(claims: Claims, requestId: string): Promise<
   if (!member) return null;
 
   return { orgId, userId, role: toRole(member.role), tier: placement.tier, database: placement.database, requestId };
+}
+
+// The same check for background work (step 12 on): a queue message carries
+// only the envelope (company, user, request) from the request that started
+// it, never a role. Right before the work writes anything, this reads the
+// user's membership and role again, exactly as a new /mcp request would, so a
+// user removed or demoted since then is caught. Null if they are no longer a
+// member; throws (retry later) if D1 or the tenants table can't be read.
+export async function resolveEnvelope(envelope: TenantEnvelope): Promise<Tenant | null> {
+  return resolveTenant({ sub: envelope.userId, org_id: envelope.orgId }, envelope.requestId);
 }
 
 // The AuthInfo the MCP SDK passes to every handler as ctx.http.authInfo.

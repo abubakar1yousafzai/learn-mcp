@@ -13,8 +13,10 @@
 //
 // Your company's org id is in the auth database (D1), in the organization
 // table. Sign in once, then:
-//   npx wrangler d1 execute learn-mcp-step-12-auth --local  --command "select id, name from organization"   (npm run dev)
-//   npx wrangler d1 execute learn-mcp-step-12-auth --remote --command "select id, name from organization"   (deployed)
+//   npx cf d1 query <AUTH_DB id> --local --sql "select id, name from organization"   (npm run dev)
+//   npx cf d1 query <AUTH_DB id> --sql "select id, name from organization"           (deployed)
+// The id is AUTH_DB's id in cloudflare.config.ts (cf takes the id, not the
+// name, and reads the remote database unless you add --local).
 //
 // Safe to run again: rows the company already has are left alone.
 import { Client } from "pg";

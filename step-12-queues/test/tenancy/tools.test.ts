@@ -298,6 +298,32 @@ const ATTEMPTS: Record<string, Attempt> = {
     expect(await importsOf(victim)).toBe(victimBefore);
   },
 
+  get_import_status: async (attacker, victim) => {
+    // The victim's admin starts an import of their own (the send captured,
+    // not delivered), then the attacker asks for it by its real id.
+    let victimImport = "";
+    const spy = vi.spyOn(env.ORDER_IMPORTS, "sendBatch").mockResolvedValue({} as QueueSendBatchResponse);
+    try {
+      const csv = `customer_id,product_id,quantity,order_date\n${victim.only.customer_id},${victim.only.product_id},1,`;
+      const started = await tool(victim.admin, "bulk_import_orders", { csv });
+      expect(started.isError, JSON.stringify(started)).not.toBe(true);
+      victimImport = started.structuredContent.import_id;
+    } finally {
+      spy.mockRestore();
+    }
+    // Their real id: the same "not found" as an id that never existed.
+    const guessed = await noTrace(attacker, victim, "get_import_status", { import_id: victimImport });
+    expect(guessed.isError).toBe(true);
+    expect(guessed.content[0].text).toMatch(/No import .* was found among your imports/);
+    expect(JSON.stringify(guessed)).not.toMatch(/queued|total_rows/);
+    // The list: only the attacker's own imports.
+    const listed = await noTrace(attacker, victim, "get_import_status", {});
+    expect(JSON.stringify(listed)).not.toContain(victimImport);
+    // The victim still sees it.
+    const theirs = await tool(victim.admin, "get_import_status", { import_id: victimImport });
+    expect(theirs.structuredContent.import).toMatchObject({ import_id: victimImport, total_rows: 1 });
+  },
+
   list_company_members: async (attacker, victim) => {
     const result = await noTrace(attacker, victim, "list_company_members", {});
     expect(result.structuredContent.members.map((m: { email: string }) => m.email).sort()).toEqual(

@@ -142,7 +142,7 @@ export default defineConfig({
         retryDelay: 30,
         // Where messages go after maxRetries. Created with
         //   npx cf queues create --queue-name learn-mcp-step-12-order-imports-dlq
-        // Its own consumer (prompt 5) marks their rows failed, so the import
+        // Its own consumer (below) marks their rows failed, so the import
         // still finishes. Without a consumer they would sit there until the
         // queue's retention ran out (four days by default; 24 hours, the
         // most, on Workers Free), then be deleted.
@@ -151,6 +151,19 @@ export default defineConfig({
         // company's order-number lock, so more would mostly wait, and it
         // keeps Hyperdrive connections free for /mcp calls.
         maxConcurrency: 2,
+      }),
+      // The dead-letter queue's consumer, the same queue() handler: it tells
+      // the two apart by batch.queue. It writes no orders, only marks each
+      // row of a given-up message failed with a reason and finishes the
+      // import. Its own few retries cover a database blip; it has no
+      // dead-letter queue of its own.
+      triggers.queue({
+        name: "learn-mcp-step-12-order-imports-dlq",
+        maxBatchSize: 10,
+        maxBatchTimeout: 5,
+        maxRetries: 3,
+        retryDelay: 60,
+        maxConcurrency: 1,
       }),
     ],
     exports: {
