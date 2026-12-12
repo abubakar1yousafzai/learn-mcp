@@ -1,0 +1,15 @@
+# Local values for `cf dev` and the tests. Copy this file to .dev.vars
+# (never committed) and fill it in.
+#
+# Signs Better Auth's sessions, cookies and OAuth state. Make a fresh random
+# value, for example with: npx auth secret
+# In production it is set with: npx cf workers secrets update BETTER_AUTH_SECRET
+BETTER_AUTH_SECRET=replace-with-a-long-random-value
+
+# Overrides the deployed URL in cloudflare.config.ts while you run locally.
+BETTER_AUTH_URL=http://localhost:8787
+
+# No database string here. Everything in this file becomes a binding of the
+# Worker, and the Worker reaches Neon only through its HYPERDRIVE binding.
+# The local Hyperdrive string goes in .env, the owner strings in
+# .env.migrate: see .env.example.

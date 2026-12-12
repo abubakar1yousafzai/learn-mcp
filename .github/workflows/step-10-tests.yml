@@ -16,6 +16,9 @@ name: step-10 tests
 
 on:
   push:
+    # Branches only: a tag push (step-NN-done) ignores `paths`, so without
+    # this every step's workflow would run on every tag.
+    branches: ["**"]
     paths:
       - "step-10-skills-over-mcp/**"
       - ".github/workflows/step-10-tests.yml"
