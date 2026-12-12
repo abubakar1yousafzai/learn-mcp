@@ -64,8 +64,9 @@ export function registerGetReportStatus(server: McpServer): void {
       description:
         "Check a sales report started with start_sales_report: the step it is on, any error, and once it is ready, a " +
         "short summary with the totals and the top products and customers. Give the run_id it returned; without one, " +
-        `it lists the user's ${REPORT_STATUS_LIMITS.recent} latest reports. Only the user's own reports. While a report ` +
-        "is still being built, call it again after a few seconds rather than starting a new report.",
+        `it lists the user's ${REPORT_STATUS_LIMITS.recent} latest reports. Only the user's own reports: a report a ` +
+        "colleague started is never shown here, so to approve one, call approve_report directly with its run_id. " +
+        "While a report is still being built, call it again after a few seconds rather than starting a new report.",
       inputSchema,
       outputSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -94,7 +95,10 @@ export function registerGetReportStatus(server: McpServer): void {
       }
       if (!found) {
         return toolError(
-          `No sales report ${run_id} was found among your reports. Call get_report_status with no run_id to list them.`,
+          // The same words whether the report doesn't exist or is a
+          // colleague's, so this never tells one case from the other.
+          `No sales report ${run_id} was found among your reports. Call get_report_status with no run_id to list them. ` +
+            "If a colleague started it and you are asked to approve it, call approve_report with this run_id instead.",
         );
       }
       const result: ReportStatusResult = { report: found, recent: [] };

@@ -378,6 +378,43 @@ const ATTEMPTS: Record<string, Attempt> = {
     expect(theirs.structuredContent.report).toMatchObject({ run_id: victimRun, status: "running" });
   },
 
+  approve_report: async (attacker, victim) => {
+    // The victim's member starts a report (the Workflow captured, not run),
+    // and it is made ready for approval. Then the attacker's admin, who may
+    // approve their own company's reports, tries it by its real run id.
+    const ownerDb = victim.label === "A" ? withOwnerDb : withEnterpriseOwnerDb;
+    const create = vi.spyOn(env.SALES_REPORT, "create").mockResolvedValue({} as WorkflowInstance);
+    let victimRun = "";
+    try {
+      const started = await tool(victim.member, "start_sales_report", {});
+      expect(started.isError, JSON.stringify(started)).not.toBe(true);
+      victimRun = started.structuredContent.run_id;
+    } finally {
+      create.mockRestore();
+    }
+    await ownerDb((db) =>
+      db.query(
+        `update sales_reports set status = 'awaiting_approval', totals = '{}'::jsonb, summary = 'Ready.'
+         where org_id = $1 and report_id = $2`,
+        [victim.admin.orgId, victimRun],
+      ),
+    );
+    const get = vi.spyOn(env.SALES_REPORT, "get");
+    try {
+      // The same "not found" as a run that doesn't exist, and no run contacted.
+      const result = await noTrace(attacker, victim, "approve_report", { run_id: victimRun });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toMatch(/No sales report .* was found in your company/);
+      expect(get).not.toHaveBeenCalled();
+    } finally {
+      get.mockRestore();
+    }
+    const status = await ownerDb(async (db) =>
+      (await db.query<{ status: string }>("select status from sales_reports where org_id = $1 and report_id = $2", [victim.admin.orgId, victimRun])).rows[0]!.status,
+    );
+    expect(status).toBe("awaiting_approval");
+  },
+
   list_company_members: async (attacker, victim) => {
     const result = await noTrace(attacker, victim, "list_company_members", {});
     expect(result.structuredContent.members.map((m: { email: string }) => m.email).sort()).toEqual(

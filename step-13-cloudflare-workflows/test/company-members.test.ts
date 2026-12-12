@@ -163,6 +163,7 @@ describe("working in the new company, and being removed from it", () => {
       ["remove_member", { email: alice.email }, "remove people"],
       ["list_company_members", {}, "list company members"],
       ["bulk_import_orders", { csv: "customer_id,product_id,quantity,order_date\n1,1,1," }, "import orders in bulk"],
+      ["approve_report", { run_id: "00000000-0000-4000-8000-000000000000" }, "approve sales reports"],
     ] as const) {
       const result = await callTool(bobAtAlice, name, args);
       expect(result.isError, name).toBe(true);

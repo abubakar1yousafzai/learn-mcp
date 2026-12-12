@@ -8,6 +8,7 @@ import { registerBulkImportOrders } from "./tools/bulk-import-orders";
 import { registerGetImportStatus } from "./tools/get-import-status";
 import { registerStartSalesReport } from "./tools/start-sales-report";
 import { registerGetReportStatus } from "./tools/get-report-status";
+import { registerApproveReport } from "./tools/approve-report";
 import { registerAnswerBusinessQuestion } from "./tools/answer-business-question";
 import { registerCompareDesigns } from "./tools/compare-designs";
 import { registerCreateOrder } from "./tools/create-order";
@@ -61,6 +62,7 @@ export function createServer(): McpServer {
 
   registerStartSalesReport(server); // any member; runs as a Workflow
   registerGetReportStatus(server); // the caller's own reports
+  registerApproveReport(server); // admins only, never their own report
 
   // Search by meaning (pgvector): the company's policies and catalogue,
   // cited, or an honest "not covered".

@@ -156,3 +156,43 @@ export async function saveReport(
     database,
   );
 }
+
+// ---- after the approval (prompt 5) ---------------------------------------------
+//
+// The run's last write: published, refused or expired. Only a report still
+// awaiting approval is changed, so a second run of the step (its commit
+// landed but the answer was lost) finds it already finished and writes
+// nothing. Returns the status the report has afterwards.
+export async function finishReport(
+  database: DatabaseBinding,
+  p: ReportParams,
+  end: { status: "published"; approvedBy: string } | { status: "refused" | "expired"; reason: string },
+): Promise<string> {
+  const { orgId } = p.tenant;
+  return withTenant(
+    orgId,
+    async (db) => {
+      if (end.status === "published") {
+        await db.query(
+          `update sales_reports
+             set status = 'published', approved_by = $3, published_at = now(), current_step = null, updated_at = now()
+           where org_id = $1 and report_id = $2 and status = 'awaiting_approval'`,
+          [orgId, p.reportId, end.approvedBy],
+        );
+      } else {
+        await db.query(
+          `update sales_reports
+             set status = $3, reason = $4, current_step = null, updated_at = now()
+           where org_id = $1 and report_id = $2 and status = 'awaiting_approval'`,
+          [orgId, p.reportId, end.status, end.reason],
+        );
+      }
+      const { rows } = await db.query<{ status: string }>(
+        "select status from sales_reports where org_id = $1 and report_id = $2",
+        [orgId, p.reportId],
+      );
+      return rows[0]?.status ?? "missing";
+    },
+    database,
+  );
+}

@@ -1,9 +1,18 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
 import { isDatabaseBinding } from "../../db/databases";
 import { placementOf } from "../db/router";
-import { type OrderLine, REPORT_LIMITS, type ReportOutcome, type ReportParams, reportParamsSchema } from "../schemas/reports";
+import {
+  type ApprovalPayload,
+  approvalPayloadSchema,
+  type OrderLine,
+  REPORT_APPROVAL,
+  REPORT_LIMITS,
+  type ReportOutcome,
+  type ReportParams,
+  reportParamsSchema,
+} from "../schemas/reports";
 import { resolveEnvelope } from "../tenant/context";
-import { readOrdersPage, saveReport, startReport, stopReport } from "./store";
+import { finishReport, readOrdersPage, saveReport, startReport, stopReport } from "./store";
 import { computeTotals, summarize } from "./totals";
 
 // generate_sales_report (step 13): a year of a company's sales, built as a
@@ -36,7 +45,11 @@ import { computeTotals, summarize } from "./totals";
 //   read-orders-page-1..N  Neon: a page of the period's order lines each
 //   compute-totals         no I/O: totals by month, product and customer
 //   save-report            Neon: totals and summary, status awaiting_approval
-// Prompt 5 adds the wait for an admin's approval and the publish step.
+//   wait-for-approval      waitForEvent: an admin's approval, up to 7 days
+//   expire-report          (only on timeout) Neon: status expired, stop
+//   check-approval         D1: approver still an admin (not the starter),
+//                          starter still a member
+//   publish-report         Neon: published, or refused with the reason
 
 // Database steps: a blip in Neon, Hyperdrive or D1 usually passes in
 // seconds, so retry 5 times, waiting 10 s, 20 s, 40 s... (the docs' default,
@@ -144,6 +157,77 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
       return { status: "failed", reportId: p.reportId, reason: `The report was already ${saved}; nothing was saved.` };
     }
 
-    return { status: "awaiting_approval", reportId: p.reportId };
+    // 6. Wait for a company admin's approval (approve_report sends the event).
+    //
+    // What happens to the instance while it waits: nothing runs. run() stops
+    // at this line, and Cloudflare keeps the instance's saved step results and
+    // its place, with status "waiting". It uses no CPU, holds no Worker in
+    // memory, opens no connection, and doesn't count toward the account's
+    // concurrent-instance limit. A redeploy doesn't lose it. When the event
+    // arrives (or arrived early: an event sent before the wait is kept for
+    // it), Cloudflare starts run() again from the top; every finished step
+    // returns its saved result without running, so it comes straight back
+    // here with the event, and goes on. If nothing arrives in time,
+    // waitForEvent throws, and the run marks the report expired instead of
+    // failing with an error.
+    //
+    // A wait is not a step.do, so it is never retried: it ends once, with the
+    // event or the timeout.
+    let received: { payload: Record<string, string> };
+    try {
+      received = await step.waitForEvent<Record<string, string>>("wait-for-approval", {
+        type: REPORT_APPROVAL.eventType,
+        timeout: REPORT_APPROVAL.timeout,
+      });
+    } catch {
+      const reason = `Expired: no company admin approved this report within ${REPORT_APPROVAL.timeout}. Start a new report.`;
+      // Why it is idempotent: only a report still awaiting approval becomes
+      // expired; a second run finds it expired and changes nothing.
+      await step.do("expire-report", DB_STEP, async () => {
+        await finishReport(database, p, { status: "expired", reason });
+        log("report_expired", ids);
+      });
+      return { status: "expired", reportId: p.reportId, reason };
+    }
+    // Only approve_report sends this event, with values from the verified
+    // token. Anything else is a bug: fail the run loudly rather than guess.
+    const approval: ApprovalPayload = approvalPayloadSchema.parse(received.payload);
+
+    // 7. Authority right before publishing, read from D1 now, never from the
+    // moment of approval: the approver must still be an admin of this
+    // company, and not the person who started the report (a second pair of
+    // eyes); the starter must still be a member. Either may have been
+    // demoted or removed between the approval and this step.
+    // Why it is idempotent: it only reads.
+    const check = await step.do("check-approval", DB_STEP, async () => {
+      const [approver, starter] = await Promise.all([
+        resolveEnvelope({ orgId: p.tenant.orgId, userId: approval.approverUserId, requestId: approval.requestId }),
+        resolveEnvelope(p.tenant),
+      ]);
+      if (!starter) return { ok: false, reason: "Refused: the person who started this report is no longer a member of the company." };
+      if (!approver) return { ok: false, reason: "Refused: the person who approved this report is no longer a member of the company." };
+      if (approver.role !== "admin") return { ok: false, reason: "Refused: the person who approved this report is no longer a company admin." };
+      if (approver.userId === p.tenant.userId) {
+        return { ok: false, reason: "Refused: a report must be approved by a different admin than the person who started it." };
+      }
+      return { ok: true, reason: "" };
+    });
+
+    // 8. Publish, or end as refused with the reason.
+    // Why it is idempotent: only a report still awaiting approval changes, so
+    // a second run finds it published (or refused) and writes nothing.
+    const finished = await step.do("publish-report", DB_STEP, async () => {
+      const status = check.ok
+        ? await finishReport(database, p, { status: "published", approvedBy: approval.approverUserId })
+        : await finishReport(database, p, { status: "refused", reason: check.reason });
+      log(check.ok ? "report_published" : "report_refused", { ...ids, approverUserId: approval.approverUserId, status });
+      return status;
+    });
+
+    if (!check.ok) return { status: "refused", reportId: p.reportId, reason: check.reason };
+    if (finished !== "published") {
+      return { status: "failed", reportId: p.reportId, reason: `The report was already ${finished}; it was not published.` };
+    }
+    return { status: "published", reportId: p.reportId, approvedBy: approval.approverUserId };
   }
 }

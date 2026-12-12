@@ -3,6 +3,8 @@ import type { ServerContext } from "@modelcontextprotocol/server";
 import { errorForLog } from "../db/log-error";
 import { forTenant } from "../db/tenant";
 import {
+  type ApprovalPayload,
+  REPORT_APPROVAL,
   type ReportDetail,
   type ReportParams,
   type ReportStatus,
@@ -206,4 +208,43 @@ export async function recentReportRuns(ctx: ServerContext): Promise<ReportSummar
     ]);
     return rows.map(toSummary);
   });
+}
+
+// ---- approve (prompt 5) --------------------------------------------------------
+
+export type ApproveResult =
+  | { kind: "sent" }
+  | { kind: "already_published" }
+  | { kind: "not_found" }
+  | { kind: "own_report" }
+  | { kind: "not_ready"; status: ReportStatus };
+
+// Sends the approval event to a run of the caller's company. The tool has
+// already checked the caller is an admin (their role on this request); the
+// run checks again, in D1, right before it publishes.
+//
+// Any admin of the company may approve any report of the company, except
+// their own: the run is found by company only (not by user), through
+// forTenant, so another company's run id finds nothing. The event goes to an
+// instance id built from the caller's own company.
+export async function approveReportRun(ctx: ServerContext, runId: string): Promise<ApproveResult> {
+  const { orgId, userId, requestId } = tenantOf(ctx);
+  const row = await forTenant(ctx, async (db) => {
+    const { rows } = await db.query<{ user_id: string; status: ReportStatus }>(
+      "select user_id, status from sales_reports where org_id = $1 and report_id = $2",
+      [orgId, runId],
+    );
+    return rows[0];
+  });
+  if (!row) return { kind: "not_found" };
+  if (row.user_id === userId) return { kind: "own_report" };
+  if (row.status === "published") return { kind: "already_published" };
+  if (row.status !== "awaiting_approval") return { kind: "not_ready", status: row.status };
+
+  const payload: ApprovalPayload = { approverUserId: userId, requestId };
+  const instance = await workflow().get(tenantWorkflowId(ctx, runId));
+  // Sending it twice is harmless: the run takes the first, and nothing
+  // waits for a second.
+  await instance.sendEvent({ type: REPORT_APPROVAL.eventType, payload });
+  return { kind: "sent" };
 }

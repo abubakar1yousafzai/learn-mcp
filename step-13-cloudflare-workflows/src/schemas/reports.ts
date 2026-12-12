@@ -73,8 +73,37 @@ export type ReportTotals = z.infer<typeof reportTotalsSchema>;
 
 // What a finished run returns as its output (instance.status().output).
 export type ReportOutcome =
-  | { status: "awaiting_approval"; reportId: string }
-  | { status: "refused" | "failed"; reportId: string; reason: string };
+  | { status: "published"; reportId: string; approvedBy: string }
+  | { status: "refused" | "failed" | "expired"; reportId: string; reason: string };
+
+// The approval (prompt 5). approve_report sends this event to a run; the
+// run's wait-for-approval step waits for it.
+export const REPORT_APPROVAL = {
+  // Event types may use letters, digits, "-" and "_" only (no ".").
+  eventType: "report-approved",
+  // How long a saved report waits for an admin. A waiting run costs nothing
+  // (no CPU, no concurrency slot), so this is about the report going stale,
+  // not about cost: a week covers a weekend and a busy few days, and after
+  // that the numbers should be built again anyway.
+  timeout: "7 days",
+} as const;
+
+// The event's payload: who approved, and the request they did it in. Made
+// by approve_report from the verified token, never from tool input. The run
+// parses it before using it, and re-checks the approver's role itself.
+export const approvalPayloadSchema = z.strictObject({
+  approverUserId: z.string().min(1),
+  requestId: z.string().min(1),
+});
+export type ApprovalPayload = z.infer<typeof approvalPayloadSchema>;
+
+// What approve_report answers. The run publishes the report a moment later,
+// after its own checks; get_report_status shows the result.
+export const reportApprovalSchema = z.object({
+  run_id: z.uuid(),
+  status: z.enum(["approval_sent", "already_published"]),
+});
+export type ReportApproval = z.infer<typeof reportApprovalSchema>;
 
 // ---- the tools (prompt 4) --------------------------------------------------------
 

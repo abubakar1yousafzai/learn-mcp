@@ -5,7 +5,7 @@ import { seedCompany } from "../db/seed";
 import { lastWholeMonth, periodEnding } from "../src/reports/runs";
 import type { ReportParams } from "../src/schemas/reports";
 import { workflowInstanceId } from "../src/tenant/names";
-import { signUpAndGetToken, type TestUser } from "./auth-helpers";
+import { setRole, signUpAndGetToken, type TestUser } from "./auth-helpers";
 import { callTool } from "./mcp-call";
 import { withOwnerDb } from "./owner-db";
 import { addMember } from "./tenancy/fixtures";
@@ -163,6 +163,9 @@ describe("get_report_status", () => {
     const unknown = await callTool(colleague, "get_report_status", { run_id: crypto.randomUUID() });
     expect(guessed.isError).toBe(true);
     expect(guessed.content[0].text.replace(mine, "ID")).toBe(unknown.content[0].text.replace(/[0-9a-f-]{36}/, "ID"));
+    // It points an admin who was asked to approve it to approve_report,
+    // which a model checking the status first would otherwise never reach.
+    expect(guessed.content[0].text).toMatch(/call approve_report with this run_id instead/);
     const listed = await callTool(colleague, "get_report_status", {});
     expect(JSON.stringify(listed)).not.toContain(mine);
     // The admin sees it in their own list.
@@ -173,5 +176,86 @@ describe("get_report_status", () => {
     const result = await callTool(admin, "get_report_status", { run_id: "my last report" });
     expect(result.isError).toBe(true);
     expect(JSON.stringify(result)).toMatch(/run_id must be the id start_sales_report returned/);
+  });
+});
+
+describe("approve_report", () => {
+  let approver: TestUser; // a second admin of the same company
+
+  beforeAll(async () => {
+    approver = await addMember("Anwar Approver", admin);
+    await setRole(approver, "admin");
+  });
+
+  // Calls get_report_status until the report reaches a status.
+  async function waitForStatus(user: TestUser, runId: string, status: string) {
+    for (let i = 0; i < 60; i++) {
+      const result = await callTool(user, "get_report_status", { run_id: runId });
+      if (result.structuredContent?.report?.status === status) return result;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    throw new Error(`Report ${runId} did not reach ${status} in time.`);
+  }
+
+  // Starts a report and waits until it is ready for approval.
+  async function readyReport(user: TestUser): Promise<string> {
+    const started = await callTool(user, "start_sales_report", { end_month: "2026-11" });
+    expect(started.isError, JSON.stringify(started)).not.toBe(true);
+    const runId: string = started.structuredContent.run_id;
+    expect((await waitForReport(user, runId)).structuredContent.report.status).toBe("awaiting_approval");
+    return runId;
+  }
+
+  it("lets any admin approve a member's report, which is then published once", async () => {
+    const runId = await readyReport(colleague);
+    const approved = await callTool(admin, "approve_report", { run_id: runId });
+    expect(approved.isError, JSON.stringify(approved)).not.toBe(true);
+    expect(approved.structuredContent).toEqual({ run_id: runId, status: "approval_sent" });
+
+    await waitForStatus(colleague, runId, "published");
+    const row = await withOwnerDb(async (db) =>
+      (await db.query<{ approved_by: string }>("select approved_by from sales_reports where report_id = $1", [runId])).rows[0],
+    );
+    expect(row?.approved_by).toBe(admin.userId);
+
+    // Approving again does no harm.
+    const again = await callTool(approver, "approve_report", { run_id: runId });
+    expect(again.structuredContent).toEqual({ run_id: runId, status: "already_published" });
+  });
+
+  it("doesn't let an admin approve their own report, but another admin can", async () => {
+    const runId = await readyReport(admin);
+    const own = await callTool(admin, "approve_report", { run_id: runId });
+    expect(own.isError).toBe(true);
+    expect(own.content[0].text).toMatch(/a different company admin must approve it/);
+
+    const other = await callTool(approver, "approve_report", { run_id: runId });
+    expect(other.isError, JSON.stringify(other)).not.toBe(true);
+    await waitForStatus(admin, runId, "published");
+  });
+
+  it("refuses a member, without touching the run", async () => {
+    const spy = vi.spyOn(env.SALES_REPORT, "get");
+    const result = await callTool(colleague, "approve_report", { run_id: "00000000-0000-4000-8000-000000000000" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(/^403 Forbidden: only company admins can approve sales reports/);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("says when a report is still being built, or doesn't exist", async () => {
+    const runId = crypto.randomUUID();
+    await withOwnerDb((db) =>
+      db.query(
+        "insert into sales_reports (org_id, report_id, user_id, period_start, period_end, status) values ($1, $2, $3, '2025-12-01', '2026-12-01', 'running')",
+        [admin.orgId, runId, colleague.userId],
+      ),
+    );
+    const building = await callTool(admin, "approve_report", { run_id: runId });
+    expect(building.isError).toBe(true);
+    expect(building.content[0].text).toMatch(/is still being built/);
+
+    const unknown = await callTool(admin, "approve_report", { run_id: crypto.randomUUID() });
+    expect(unknown.isError).toBe(true);
+    expect(unknown.content[0].text).toMatch(/No sales report .* was found in your company/);
   });
 });

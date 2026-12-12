@@ -61,6 +61,7 @@ describe("tool contract", () => {
       "add_policy_document",
       "add_to_draft",
       "answer_business_question",
+      "approve_report",
       "bulk_import_orders",
       "clear_draft",
       "compare_designs",
@@ -98,9 +99,11 @@ describe("tool contract", () => {
     //   submit_draft             saves the draft as an order; again returns the same order
     //   bulk_import_orders       queues new orders; the same file twice is two imports
     //   start_sales_report       starts a new report run; twice is two reports
+    //   approve_report           sends the approval; twice publishes once
     const writes: Record<string, object> = {
       bulk_import_orders: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       start_sales_report: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      approve_report: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       create_order: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       invite_member: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       update_company_settings: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
