@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { tenantEnvelopeSchema } from "../tenant/names";
+import { REPORT_PAGE_SIZE } from "./report-status";
 
 // Sales reports (step 13): the Workflow's params, the order lines it reads,
 // and the totals it saves to the sales_reports table (migration 0015).
@@ -8,7 +9,7 @@ export const REPORT_LIMITS = {
   // Order lines per page. A page is one step: small enough that parsing it
   // stays inside the Free plan's 10 ms of CPU per step, and its result far
   // below the 1 MiB a step may return (500 lines is about 50 KB).
-  pageSize: 500,
+  pageSize: REPORT_PAGE_SIZE,
   // At most 40 pages (20,000 lines) per report. More fails the report with a
   // reason rather than growing past the Workflow's step and state limits.
   maxPages: 40,
@@ -29,6 +30,10 @@ export const reportParamsSchema = z.strictObject({
   reportId: z.uuid(),
   periodStart: firstOfMonth,
   periodEnd: firstOfMonth,
+  // Step 14: set when the run must ask the user to confirm its size before
+  // it reads anything (a report over more than 12 months, started as an MCP
+  // task). The tool counted these when it started the run.
+  confirm: z.strictObject({ months: z.number().int().positive(), orders: z.number().int().nonnegative() }).optional(),
 });
 export type ReportParams = z.infer<typeof reportParamsSchema>;
 
@@ -74,7 +79,7 @@ export type ReportTotals = z.infer<typeof reportTotalsSchema>;
 // What a finished run returns as its output (instance.status().output).
 export type ReportOutcome =
   | { status: "published"; reportId: string; approvedBy: string }
-  | { status: "refused" | "failed" | "expired"; reportId: string; reason: string };
+  | { status: "refused" | "failed" | "expired" | "cancelled"; reportId: string; reason: string };
 
 // The approval (prompt 5). approve_report sends this event to a run; the
 // run's wait-for-approval step waits for it.
@@ -105,64 +110,41 @@ export const reportApprovalSchema = z.object({
 });
 export type ReportApproval = z.infer<typeof reportApprovalSchema>;
 
+// ---- confirming a large report (step 14) -------------------------------------------
+
+// A report over more than this many months asks the user first.
+export const CONFIRM_ABOVE_MONTHS = 12;
+// The longest report a user may ask for.
+export const MAX_REPORT_MONTHS = 36;
+
+// tasks/update sends this event to a run waiting for the user's answer; the
+// run's wait-for-confirmation step waits for it.
+export const REPORT_CONFIRMATION = {
+  eventType: "report-confirmed",
+  // Long enough to step away and come back, short enough that a run nobody
+  // answers doesn't sit there for days. Then it is cancelled.
+  timeout: "1 hour",
+  // The key of the one input request the task shows (the extension wants a
+  // key that is never reused for a different request in a task's life).
+  inputKey: "confirm-report-size",
+} as const;
+
+// The event's payload: who answered, in which company and request, and
+// what. Made by the tasks/update handler from the verified token, never
+// from what the client sent, except `confirmed`. The run checks the company
+// and user against its own params, and the user's membership in D1, before
+// it acts on it.
+export const confirmationPayloadSchema = z.strictObject({
+  orgId: z.string().min(1),
+  userId: z.string().min(1),
+  requestId: z.string().min(1),
+  confirmed: z.boolean(),
+});
+export type ConfirmationPayload = z.infer<typeof confirmationPayloadSchema>;
+
 // ---- the tools (prompt 4) --------------------------------------------------------
 
-export const REPORT_STATUSES = ["running", "awaiting_approval", "published", "refused", "expired", "failed"] as const;
-export type ReportStatus = (typeof REPORT_STATUSES)[number];
-
-// How many of a user's latest runs get_report_status lists, and how many
-// products and customers its answer shows (the full lists stay in Neon).
-export const REPORT_STATUS_LIMITS = { recent: 5, top: 3 } as const;
-
-// What start_sales_report answers at once.
-export const reportStartedSchema = z.object({
-  run_id: z.uuid(),
-  status: z.literal("running"),
-  period_start: z.string(), // "2025-12"
-  period_end: z.string(), // "2026-11", the last month included
-});
-export type ReportStarted = z.infer<typeof reportStartedSchema>;
-
-const moneyLine = z.object({ name: z.string(), revenue: z.number() });
-
-export const reportSummarySchema = z.object({
-  run_id: z.uuid(),
-  status: z.enum(REPORT_STATUSES),
-  // False while the run is still reading and adding up; true once it has
-  // done its work (the report is saved and waits for approval, or it was
-  // published, refused, expired or failed) or the run itself stopped.
-  finished: z.boolean(),
-  // The step the run is on, e.g. "read-orders-page-2"; null once it stopped.
-  current_step: z.string().nullable(),
-  period_start: z.string(),
-  period_end: z.string(),
-  // Why it was refused, expired or failed, or the run's own error.
-  error: z.string().nullable(),
-  created_at: z.string(),
-  updated_at: z.string(),
-});
-export type ReportSummary = z.infer<typeof reportSummarySchema>;
-
-export const reportDetailSchema = reportSummarySchema.extend({
-  // Only once the report is saved.
-  summary: z.string().nullable(),
-  totals: z
-    .object({
-      orders: z.number().int(),
-      units: z.number().int(),
-      revenue: z.number(),
-      best_month: z.object({ month: z.string(), revenue: z.number() }).nullable(),
-      top_products: z.array(moneyLine),
-      top_customers: z.array(moneyLine),
-    })
-    .nullable(),
-});
-export type ReportDetail = z.infer<typeof reportDetailSchema>;
-
-export const reportStatusResultSchema = z.object({
-  // The run asked for, or null when listing.
-  report: reportDetailSchema.nullable(),
-  // The user's latest runs, newest first, when no run_id was given.
-  recent: z.array(reportSummarySchema),
-});
-export type ReportStatusResult = z.infer<typeof reportStatusResultSchema>;
+// The statuses and the tools' answers live in report-status.ts (no server
+// imports, so the widgets can use them); everything else imports them from
+// here as before.
+export * from "./report-status";

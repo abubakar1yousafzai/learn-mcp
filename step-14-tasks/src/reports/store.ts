@@ -1,3 +1,4 @@
+import type { Client } from "pg";
 import type { DatabaseBinding } from "../../db/databases";
 import { withTenant } from "../db/tenant";
 import { type OrderLine, type OrderPage, REPORT_LIMITS, type ReportParams, type ReportTotals } from "../schemas/reports";
@@ -195,4 +196,67 @@ export async function finishReport(
     },
     database,
   );
+}
+
+// ---- confirming a large report (step 14) ---------------------------------------
+//
+// A report over more than 12 months waits for the user to confirm its size
+// before it reads anything. Both writes are guarded by the status they
+// expect, like every write here, so a step that runs twice changes nothing
+// the second time. Each returns the status the report has afterwards.
+
+// running -> awaiting_confirmation (the task shows input_required).
+export async function askConfirmation(database: DatabaseBinding, p: ReportParams): Promise<string> {
+  const { orgId } = p.tenant;
+  return withTenant(
+    orgId,
+    async (db) => {
+      await db.query(
+        `update sales_reports
+           set status = 'awaiting_confirmation', current_step = 'wait-for-confirmation', updated_at = now()
+         where org_id = $1 and report_id = $2 and status = 'running'`,
+        [orgId, p.reportId],
+      );
+      return statusOf(db, orgId, p.reportId);
+    },
+    database,
+  );
+}
+
+// awaiting_confirmation -> running (confirmed), or -> cancelled with the
+// reason (declined, not answered, or the user is no longer a member).
+export async function answerConfirmation(
+  database: DatabaseBinding,
+  p: ReportParams,
+  answer: { go: true } | { go: false; reason: string },
+): Promise<string> {
+  const { orgId } = p.tenant;
+  return withTenant(
+    orgId,
+    async (db) => {
+      if (answer.go) {
+        await db.query(
+          `update sales_reports set status = 'running', current_step = 'confirmed', updated_at = now()
+           where org_id = $1 and report_id = $2 and status = 'awaiting_confirmation'`,
+          [orgId, p.reportId],
+        );
+      } else {
+        await db.query(
+          `update sales_reports set status = 'cancelled', reason = $3, current_step = null, updated_at = now()
+           where org_id = $1 and report_id = $2 and status = 'awaiting_confirmation'`,
+          [orgId, p.reportId, answer.reason],
+        );
+      }
+      return statusOf(db, orgId, p.reportId);
+    },
+    database,
+  );
+}
+
+async function statusOf(db: Client, orgId: string, reportId: string): Promise<string> {
+  const { rows } = await db.query<{ status: string }>("select status from sales_reports where org_id = $1 and report_id = $2", [
+    orgId,
+    reportId,
+  ]);
+  return rows[0]?.status ?? "missing";
 }

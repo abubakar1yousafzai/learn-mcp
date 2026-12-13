@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { seedCompany } from "../db/seed";
 import type { ReportDetail } from "../src/schemas/reports";
+import { REPORT_CONFIRMATION } from "../src/schemas/reports";
 import { TASK_POLL_INTERVAL_MS, TASK_TTL_MS } from "../src/schemas/tasks";
 import { taskFromReport } from "../src/tasks/status";
 import { signUpAndGetToken, type TestUser } from "./auth-helpers";
@@ -53,6 +54,8 @@ const detail = (over: Partial<ReportDetail>): ReportDetail => ({
   period_start: "2025-12",
   period_end: "2026-11",
   error: null,
+  expected_lines: 1200, // 3 pages of 500
+  expected_orders: 130,
   created_at: "2026-12-12T10:00:00.000Z",
   updated_at: "2026-12-12T10:00:05.000Z",
   summary: null,
@@ -61,7 +64,7 @@ const detail = (over: Partial<ReportDetail>): ReportDetail => ({
 });
 
 describe("taskFromReport", () => {
-  it("is working while the run is going, with the step as the message and no result", () => {
+  it("is working while the run is going, with progress by page as the message and no result", () => {
     const task = taskFromReport(detail({}));
     expect(task).toMatchObject({
       taskId: "0b9c6d1e-1111-4222-8333-444455556666",
@@ -71,7 +74,7 @@ describe("taskFromReport", () => {
       ttlMs: TASK_TTL_MS,
       pollIntervalMs: TASK_POLL_INTERVAL_MS,
     });
-    expect(task.statusMessage).toContain("read-orders-page-1");
+    expect(task.statusMessage).toBe("Reading orders: page 1 of 3.");
     expect(task.result).toBeUndefined();
   });
 
@@ -94,6 +97,26 @@ describe("taskFromReport", () => {
     expect(task.status).toBe("completed");
     expect(task.result?.isError).toBe(true);
     expect(task.result?.content[0]?.text).toContain("Why it stopped.");
+  });
+
+  it("is input_required while a large report waits, with a form that states the size", () => {
+    const task = taskFromReport(
+      detail({ status: "awaiting_confirmation", current_step: "wait-for-confirmation", period_start: "2024-12", period_end: "2026-11" }),
+    );
+    expect(task.status).toBe("input_required");
+    expect(task.result).toBeUndefined();
+    const form = task.inputRequests?.[REPORT_CONFIRMATION.inputKey];
+    expect(form?.method).toBe("elicitation/create");
+    expect(form?.params.mode).toBe("form");
+    expect(form?.params.message).toContain("24 months (2024-12 to 2026-11) and about 130 orders");
+    expect(form?.params.requestedSchema).toMatchObject({ type: "object", required: ["confirm"], properties: { confirm: { type: "boolean" } } });
+  });
+
+  it("is cancelled with the reason as the message", () => {
+    const task = taskFromReport(detail({ status: "cancelled", finished: true, current_step: null, error: "Cancelled by you." }));
+    expect(task.status).toBe("cancelled");
+    expect(task.statusMessage).toBe("Cancelled by you.");
+    expect(task.result).toBeUndefined();
   });
 
   it("is completed with isError when Neon says running but the run itself stopped", () => {

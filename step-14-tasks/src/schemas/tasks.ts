@@ -46,9 +46,32 @@ export type TaskToolResult = {
   isError?: boolean;
 };
 
+// A request the server needs the client to answer while the task waits
+// (status input_required): here always an elicitation form.
+export type TaskInputRequest = {
+  method: "elicitation/create";
+  params: {
+    mode: "form";
+    message: string;
+    requestedSchema: {
+      type: "object";
+      properties: Record<string, { type: "boolean"; title: string; description?: string }>;
+      required: string[];
+    };
+  };
+};
+
 // What tasks/get answers (the spec's DetailedTask): the task, plus its
-// result once it is completed.
-export type DetailedTask = Task & { result?: TaskToolResult };
+// result once it is completed, or what it needs while it waits for input.
+export type DetailedTask = Task & { result?: TaskToolResult; inputRequests?: Record<string, TaskInputRequest> };
+
+// One answer to an elicitation form (the spec's ElicitResult), as tasks/update
+// carries it, keyed like the inputRequests it answers. An answer to a key
+// the task didn't ask for is ignored, as the extension says.
+export const elicitAnswerSchema = z.object({
+  action: z.enum(["accept", "decline", "cancel"]),
+  content: z.record(z.string(), z.unknown()).optional(),
+});
 
 // What a tools/call answers instead of a tool result, to a client that
 // declared the extension.

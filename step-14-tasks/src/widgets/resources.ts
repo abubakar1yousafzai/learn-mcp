@@ -5,6 +5,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import orderFormHtml from "../../widgets/dist/order-form.html?raw";
 import ordersTableHtml from "../../widgets/dist/orders-table.html?raw";
 import salesChartHtml from "../../widgets/dist/sales-chart.html?raw";
+import taskStatusHtml from "../../widgets/dist/task-status.html?raw";
 
 // The widgets, served as ui:// resources. A tool names one in
 // _meta.ui.resourceUri; the host reads it with resources/read and renders it
@@ -18,6 +19,7 @@ import salesChartHtml from "../../widgets/dist/sales-chart.html?raw";
 export const ORDERS_TABLE_URI = "ui://stockroom/orders-table.html";
 export const SALES_CHART_URI = "ui://stockroom/sales-chart.html";
 export const ORDER_FORM_URI = "ui://stockroom/order-form.html";
+export const TASK_STATUS_URI = "ui://stockroom/task-status.html";
 
 const WIDGETS = [
   {
@@ -40,6 +42,15 @@ const WIDGETS = [
     title: "Order form",
     description: "Order form: pick a customer, products and quantities, then save; the button calls create_order. Shown with open_order_form.",
     html: orderFormHtml,
+  },
+  {
+    uri: TASK_STATUS_URI,
+    name: "task_status",
+    title: "Sales report status",
+    description:
+      "Sales report status: the report's progress while it is built (page by page), then the finished report with its " +
+      "totals and top products and customers. Shown with generate_sales_report.",
+    html: taskStatusHtml,
   },
 ] as const;
 

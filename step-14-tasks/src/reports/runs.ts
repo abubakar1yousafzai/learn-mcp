@@ -4,7 +4,10 @@ import { errorForLog } from "../db/log-error";
 import { forTenant } from "../db/tenant";
 import {
   type ApprovalPayload,
+  type ConfirmationPayload,
+  OPEN_REPORT_STATUSES,
   REPORT_APPROVAL,
+  REPORT_CONFIRMATION,
   type ReportDetail,
   type ReportParams,
   type ReportStatus,
@@ -33,12 +36,33 @@ const workflow = () => env.SALES_REPORT as Workflow<ReportParams>;
 
 // "2026-11" -> the 12 months ending with it: 2025-12-01 to 2026-12-01
 // (the end is the first day after the period, as the Workflow expects).
-export function periodEnding(endMonth: string): { periodStart: string; periodEnd: string } {
+// Step 14: `months` sets how many months end with it (12 by default).
+export function periodEnding(endMonth: string, months = 12): { periodStart: string; periodEnd: string } {
   const [year, month] = endMonth.split("-").map(Number) as [number, number];
-  const firstOf = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}-01`;
-  const endYear = month === 12 ? year + 1 : year;
-  const endMonthNo = month === 12 ? 1 : month + 1;
-  return { periodStart: firstOf(endYear - 1, endMonthNo), periodEnd: firstOf(endYear, endMonthNo) };
+  const firstOf = (index: number) => {
+    const d = new Date(Date.UTC(year, month - 1 + index, 1)); // month - 1 is endMonth's index
+    return d.toISOString().slice(0, 10);
+  };
+  return { periodStart: firstOf(1 - months), periodEnd: firstOf(1) };
+}
+
+// How big a period is for this company: its order lines (for progress by
+// page) and its orders (the size a large report asks the user to confirm).
+export async function measureReportPeriod(
+  ctx: ServerContext,
+  period: { periodStart: string; periodEnd: string },
+): Promise<{ lines: number; orders: number }> {
+  const { orgId } = tenantOf(ctx);
+  return forTenant(ctx, async (db) => {
+    const { rows } = await db.query<{ lines: number; orders: number }>(
+      `select count(*)::int as lines, count(distinct o.order_id)::int as orders
+         from order_items oi
+         join orders o on o.org_id = oi.org_id and o.order_id = oi.order_id
+        where oi.org_id = $1 and o.order_date >= $2 and o.order_date < $3`,
+      [orgId, period.periodStart, period.periodEnd],
+    );
+    return rows[0] ?? { lines: 0, orders: 0 };
+  });
 }
 
 // The last whole month before `now`, in UTC: the default end of a report,
@@ -66,21 +90,25 @@ export class RunNotStarted extends Error {}
 // role, which the Workflow reads again itself) plus a new run id and the
 // period. All from the verified token or made here, none from tool input
 // except the period, which the tool has already checked.
+// Step 14: `size` is what measureReportPeriod counted, kept on the row for
+// progress; `confirm` makes the run ask the user to confirm that size first.
 export async function startReportRun(
   ctx: ServerContext,
   period: { periodStart: string; periodEnd: string },
+  size: { lines: number; orders: number } | null = null,
+  confirm?: { months: number; orders: number },
 ): Promise<{ runId: string }> {
   const { orgId, userId } = tenantOf(ctx);
   const runId = crypto.randomUUID();
-  const params: ReportParams = { tenant: tenantEnvelope(ctx), reportId: runId, ...period };
+  const params: ReportParams = { tenant: tenantEnvelope(ctx), reportId: runId, ...period, ...(confirm ? { confirm } : {}) };
 
   // Recorded first, so get_report_status finds the run from the very first
   // moment, before Workflows has even started it.
   await forTenant(ctx, (db) =>
     db.query(
-      `insert into sales_reports (org_id, report_id, user_id, period_start, period_end, current_step)
-       values ($1, $2, $3, $4, $5, 'starting')`,
-      [orgId, runId, userId, period.periodStart, period.periodEnd],
+      `insert into sales_reports (org_id, report_id, user_id, period_start, period_end, current_step, expected_lines, expected_orders)
+       values ($1, $2, $3, $4, $5, 'starting', $6, $7)`,
+      [orgId, runId, userId, period.periodStart, period.periodEnd, size?.lines ?? null, size?.orders ?? null],
     ),
   );
 
@@ -115,6 +143,8 @@ type ReportRow = {
   period_start: string;
   period_end: string;
   reason: string | null;
+  expected_lines: number | null;
+  expected_orders: number | null;
   totals: ReportTotals | null;
   summary: string | null;
   created_at: Date;
@@ -124,18 +154,20 @@ type ReportRow = {
 // Dates as text, so "2025-12-01" never shifts a day in a time zone.
 const REPORT_SELECT = `
   select report_id, status, current_step, period_start::text, period_end::text,
-         reason, totals, summary, created_at, updated_at
+         reason, expected_lines, expected_orders, totals, summary, created_at, updated_at
   from sales_reports
   where org_id = $1 and user_id = $2`;
 
 const toSummary = (row: ReportRow): ReportSummary => ({
   run_id: row.report_id,
   status: row.status,
-  finished: row.status !== "running",
-  current_step: row.status === "running" ? row.current_step : null,
+  finished: !OPEN_REPORT_STATUSES.includes(row.status),
+  current_step: OPEN_REPORT_STATUSES.includes(row.status) ? row.current_step : null,
   period_start: row.period_start.slice(0, 7),
   period_end: lastMonthOf(row.period_end),
   error: row.reason,
+  expected_lines: row.expected_lines,
+  expected_orders: row.expected_orders,
   created_at: row.created_at.toISOString(),
   updated_at: row.updated_at.toISOString(),
 });
@@ -168,7 +200,7 @@ function toDetail(row: ReportRow): ReportDetail {
 // retries ran out, or it was terminated in the dashboard): then its own
 // status is the truth. Read only for a run already found as the caller's.
 async function withRunError(ctx: ServerContext, detail: ReportDetail): Promise<ReportDetail> {
-  if (detail.status !== "running") return detail;
+  if (!OPEN_REPORT_STATUSES.includes(detail.status)) return detail;
   let status: InstanceStatus;
   try {
     status = await (await workflow().get(tenantWorkflowId(ctx, detail.run_id))).status();
@@ -246,5 +278,68 @@ export async function approveReportRun(ctx: ServerContext, runId: string): Promi
   // Sending it twice is harmless: the run takes the first, and nothing
   // waits for a second.
   await instance.sendEvent({ type: REPORT_APPROVAL.eventType, payload });
+  return { kind: "sent" };
+}
+
+// ---- cancel and confirm (step 14) ----------------------------------------------
+
+export type CancelResult = { kind: "cancelled" } | { kind: "not_found" } | { kind: "finished"; status: ReportStatus };
+
+// tasks/cancel: the caller's own run, still going, becomes cancelled, then
+// its Workflow instance is terminated. Neon first: if terminating fails, the
+// run's own writes are guarded by status ("where status = 'running'"), so it
+// can't overwrite the cancellation, and tasks/get already says cancelled.
+export async function cancelReportRun(ctx: ServerContext, runId: string): Promise<CancelResult> {
+  const { orgId, userId } = tenantOf(ctx);
+  const result = await forTenant(ctx, async (db) => {
+    const { rows } = await db.query<{ status: ReportStatus }>(
+      `update sales_reports set status = 'cancelled', reason = 'Cancelled by you. Nothing more was built.',
+              current_step = null, updated_at = now()
+        where org_id = $1 and user_id = $2 and report_id = $3 and status = any($4)
+        returning status`,
+      [orgId, userId, runId, [...OPEN_REPORT_STATUSES]],
+    );
+    if (rows[0]) return { kind: "cancelled" } as const;
+    const found = await db.query<{ status: ReportStatus }>(
+      "select status from sales_reports where org_id = $1 and user_id = $2 and report_id = $3",
+      [orgId, userId, runId],
+    );
+    return found.rows[0] ? ({ kind: "finished", status: found.rows[0].status } as const) : ({ kind: "not_found" } as const);
+  });
+  if (result.kind !== "cancelled") return result;
+
+  try {
+    await (await workflow().get(tenantWorkflowId(ctx, runId))).terminate();
+  } catch (error) {
+    // Already finished, or not created yet: nothing left to stop.
+    console.error(JSON.stringify({ event: "report_terminate_error", runId, orgId, error: errorForLog(error) }));
+  }
+  return result;
+}
+
+export type ConfirmResult = { kind: "sent" } | { kind: "not_found" } | { kind: "not_waiting" };
+
+// tasks/update: the caller's answer to a run of theirs that is waiting for
+// it. The run is found by company AND user, so only the person who started
+// it can answer; the payload carries both, from the verified token, and the
+// run checks them against its own params and the user's membership again
+// before it acts.
+export async function answerReportConfirmation(ctx: ServerContext, runId: string, confirmed: boolean): Promise<ConfirmResult> {
+  const { orgId, userId, requestId } = tenantOf(ctx);
+  const row = await forTenant(ctx, async (db) => {
+    const { rows } = await db.query<{ status: ReportStatus }>(
+      "select status from sales_reports where org_id = $1 and user_id = $2 and report_id = $3",
+      [orgId, userId, runId],
+    );
+    return rows[0];
+  });
+  if (!row) return { kind: "not_found" };
+  if (row.status !== "awaiting_confirmation") return { kind: "not_waiting" };
+
+  const payload: ConfirmationPayload = { orgId, userId, requestId, confirmed };
+  const instance = await workflow().get(tenantWorkflowId(ctx, runId));
+  // Sending twice is harmless: the run takes the first, and nothing waits
+  // for a second.
+  await instance.sendEvent({ type: REPORT_CONFIRMATION.eventType, payload });
   return { kind: "sent" };
 }

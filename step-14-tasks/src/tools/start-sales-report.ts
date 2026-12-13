@@ -1,7 +1,7 @@
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { lastWholeMonth, periodEnding, RunNotStarted, startReportRun } from "../reports/runs";
-import { type ReportStarted, reportStartedSchema as outputSchema } from "../schemas/reports";
+import { lastWholeMonth, measureReportPeriod, periodEnding, RunNotStarted, startReportRun } from "../reports/runs";
+import { CONFIRM_ABOVE_MONTHS, type ReportStarted, reportStartedSchema as outputSchema } from "../schemas/reports";
 import { storageError, type ToolError, toolError } from "./errors";
 import { checkWriteLimit } from "./write-limit";
 
@@ -48,8 +48,11 @@ export function registerStartSalesReport(server: McpServer): void {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async ({ end_month }, ctx) => {
-      const begun = await beginSalesReport(ctx, end_month, "start_sales_report");
+      const begun = await beginSalesReport(ctx, { end_month }, "start_sales_report");
       if ("error" in begun) return begun.error;
+      // Always 12 months here, so never a size to confirm; the check keeps
+      // the type honest.
+      if ("confirm" in begun) return toolError("This report needs confirming first; use generate_sales_report.");
       return startedResult(begun.started);
     },
   );
@@ -57,13 +60,29 @@ export function registerStartSalesReport(server: McpServer): void {
 
 // Starts a run for start_sales_report (step 13) and generate_sales_report
 // (step 14), so both check the same things the same way: the per-user write
-// limit, then the period, then the run is recorded in Neon and its Workflow
-// instance created. Returns the started run, or the tool error to answer.
+// limit, then the period, then the period's size is counted, then the run is
+// recorded in Neon and its Workflow instance created.
+//
+// A report over more than 12 months needs the user's yes first (step 14):
+//   ask: "task"      the run asks through the task (input_required)
+//   ask: "two-call"  no task: unless the call says confirm_size, answer with
+//                    the size and start nothing; the model asks the user and
+//                    calls again with confirm_size: true
+// Returns the started run, the size to confirm, or the tool error to answer.
+export type BeginOptions = {
+  end_month: string | undefined;
+  months?: number;
+  ask?: "task" | "two-call";
+  confirmSize?: boolean;
+};
+
+export type SizeToConfirm = { months: number; orders: number; period_start: string; period_end: string };
+
 export async function beginSalesReport(
   ctx: ServerContext,
-  end_month: string | undefined,
+  { end_month, months = 12, ask = "two-call", confirmSize = false }: BeginOptions,
   tool: string,
-): Promise<{ started: ReportStarted } | { error: ToolError }> {
+): Promise<{ started: ReportStarted } | { confirm: SizeToConfirm } | { error: ToolError }> {
   // Starting a run counts as one write in the per-user limit.
   const limited = await checkWriteLimit(ctx, tool);
   if (limited) return { error: limited };
@@ -79,11 +98,18 @@ export async function beginSalesReport(
     };
   }
   if (endMonth < "2000-01") return { error: toolError("end_month must be 2000-01 or later.") };
-  const period = periodEnding(endMonth);
+  const period = periodEnding(endMonth, months);
 
   let runId: string;
   try {
-    ({ runId } = await startReportRun(ctx, period));
+    // Counted for every report: the page progress needs the order lines.
+    const size = await measureReportPeriod(ctx, period);
+    const large = months > CONFIRM_ABOVE_MONTHS;
+    if (large && ask === "two-call" && !confirmSize) {
+      return { confirm: { months, orders: size.orders, period_start: period.periodStart.slice(0, 7), period_end: endMonth } };
+    }
+    const confirm = large && ask === "task" ? { months, orders: size.orders } : undefined;
+    ({ runId } = await startReportRun(ctx, period, size, confirm));
   } catch (error) {
     if (error instanceof RunNotStarted) {
       return {

@@ -3,6 +3,7 @@ import { seedCompany } from "../db/seed";
 import ordersTableHtml from "../widgets/dist/orders-table.html?raw";
 import { listOrdersOutputSchema } from "../src/schemas/orders";
 import { createdOrderSchema, orderFormOutputSchema, salesSummaryOutputSchema } from "../src/schemas/sales";
+import { reportSizeToConfirmSchema, reportStartedSchema, reportStatusResultSchema } from "../src/schemas/report-status";
 import { signUpAndGetToken, type TestUser } from "./auth-helpers";
 import { withOwnerDb } from "./owner-db";
 import { rpc } from "./tenancy/fixtures";
@@ -17,6 +18,7 @@ const MIME = "text/html;profile=mcp-app";
 const ORDERS_TABLE = "ui://stockroom/orders-table.html";
 const SALES_CHART = "ui://stockroom/sales-chart.html";
 const ORDER_FORM = "ui://stockroom/order-form.html";
+const TASK_STATUS = "ui://stockroom/task-status.html";
 
 // Hosts cut tool results at about 150,000 characters and hand the widget
 // something else instead (the build-mcp-app skill's payload budget). We stay
@@ -38,6 +40,12 @@ describe("tools and their widgets", () => {
     expect(widgetOf("list_orders")).toBe(ORDERS_TABLE);
     expect(widgetOf("get_sales_summary")).toBe(SALES_CHART);
     expect(widgetOf("open_order_form")).toBe(ORDER_FORM);
+  });
+
+  it("generate_sales_report shows the task status card; the step 13 report tools stay text only", () => {
+    expect(widgetOf("generate_sales_report")).toBe(TASK_STATUS);
+    expect(widgetOf("start_sales_report")).toBeUndefined();
+    expect(widgetOf("get_report_status")).toBeUndefined();
   });
 
   it("create_order has no widget of its own: the form calls it", () => {
@@ -212,5 +220,36 @@ describe("open_order_form and the order form's call to create_order", () => {
     const result = await call("create_order", { customer_id: customers[0].id, items: [{ product_id: 2_000_000_000, quantity: 1 }] });
     expect(result.isError).toBe(true);
     expect(result.content[0].text.length).toBeGreaterThan(0);
+  });
+});
+
+describe("generate_sales_report results for the task status card", () => {
+  const call = async (name: string, args: Record<string, unknown>) =>
+    (await rpc(shop.token, "tools/call", { name, arguments: args }, name)).message.result;
+
+  it("starts with a run id the card can follow, and get_report_status answers in the shape the card reads", async () => {
+    const started = await call("generate_sales_report", { end_month: "2026-11" });
+    const parsed = reportStartedSchema.safeParse(started.structuredContent);
+    expect(parsed.success, JSON.stringify(started)).toBe(true);
+
+    // What the card asks on each poll: the same run id, nothing else.
+    for (let i = 0; i < 60; i++) {
+      const status = await call("get_report_status", { run_id: parsed.data!.run_id });
+      const report = reportStatusResultSchema.parse(status.structuredContent).report!;
+      expect(report.run_id).toBe(parsed.data!.run_id);
+      if (report.finished) {
+        expect(report.status).toBe("awaiting_approval");
+        expect(report.totals?.orders).toBeGreaterThan(0);
+        expect(JSON.stringify(status).length).toBeLessThan(RESULT_BUDGET);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    throw new Error("The report never finished.");
+  });
+
+  it("asks first for a report over 12 months, in the shape the card reads", async () => {
+    const result = await call("generate_sales_report", { end_month: "2026-11", months: 24 });
+    expect(reportSizeToConfirmSchema.safeParse(result.structuredContent).success, JSON.stringify(result)).toBe(true);
   });
 });

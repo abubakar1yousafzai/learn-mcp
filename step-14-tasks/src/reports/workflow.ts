@@ -1,9 +1,11 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
-import { isDatabaseBinding } from "../../db/databases";
+import { type DatabaseBinding, isDatabaseBinding } from "../../db/databases";
 import { placementOf } from "../db/router";
 import {
   type ApprovalPayload,
   approvalPayloadSchema,
+  confirmationPayloadSchema,
+  REPORT_CONFIRMATION,
   type OrderLine,
   REPORT_APPROVAL,
   REPORT_LIMITS,
@@ -12,7 +14,7 @@ import {
   reportParamsSchema,
 } from "../schemas/reports";
 import { resolveEnvelope } from "../tenant/context";
-import { finishReport, readOrdersPage, saveReport, startReport, stopReport } from "./store";
+import { answerConfirmation, askConfirmation, finishReport, readOrdersPage, saveReport, startReport, stopReport } from "./store";
 import { computeTotals, summarize } from "./totals";
 
 // generate_sales_report (step 13): a year of a company's sales, built as a
@@ -42,6 +44,12 @@ import { computeTotals, summarize } from "./totals";
 //   check-starter          D1: is the starter still a member of the company?
 //   refuse-report          (only if not) Neon: record the refusal, stop
 //   open-report            Neon: the report row, status running
+//   (step 14, only for a report over more than 12 months started as a task)
+//   ask-confirmation       Neon: status awaiting_confirmation (input_required)
+//   wait-for-confirmation  waitForEvent: the user's answer, up to 1 hour
+//   check-confirmation     D1: the answer is the starter's, and the starter
+//                          is still a member, at the moment it is used
+//   answer-confirmation    Neon: running again, or cancelled with the reason
 //   read-orders-page-1..N  Neon: a page of the period's order lines each
 //   compute-totals         no I/O: totals by month, product and customer
 //   save-report            Neon: totals and summary, status awaiting_approval
@@ -110,6 +118,13 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
       await startReport(database, p);
       log("report_started", ids);
     });
+
+    // 2b. Step 14: a report over more than 12 months, started as an MCP
+    // task, asks the user to confirm its size before it reads anything.
+    if (p.confirm) {
+      const stopped = await this.confirmSize(p, database, step, ids);
+      if (stopped) return stopped;
+    }
 
     // 3. The period's order lines, a page per step. The loop decides the next
     // page from the last step's result, so a replay builds the same step names
@@ -229,5 +244,77 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
       return { status: "failed", reportId: p.reportId, reason: `The report was already ${finished}; it was not published.` };
     }
     return { status: "published", reportId: p.reportId, approvedBy: approval.approverUserId };
+  }
+
+  // Waits for the user's answer to "this report covers N months and about M
+  // orders: build it?", sent by tasks/update. Returns the run's outcome if
+  // the run must stop here, or null to go on and build the report.
+  private async confirmSize(
+    p: ReportParams,
+    database: DatabaseBinding,
+    step: WorkflowStep,
+    ids: Record<string, string>,
+  ): Promise<ReportOutcome | null> {
+    // Why it is idempotent: only a running report becomes
+    // awaiting_confirmation; a second run finds it waiting and changes nothing.
+    await step.do("ask-confirmation", DB_STEP, async () => {
+      const status = await askConfirmation(database, p);
+      log("report_confirmation_asked", { ...ids, status, months: p.confirm?.months, orders: p.confirm?.orders });
+      return status;
+    });
+
+    // While it waits nothing runs and nothing is held (see the approval wait
+    // below). An answer is used once: a wait is never retried.
+    let answer: { go: true } | { go: false; reason: string };
+    let payload: unknown = null;
+    try {
+      const received = await step.waitForEvent<Record<string, string | boolean>>("wait-for-confirmation", {
+        type: REPORT_CONFIRMATION.eventType,
+        timeout: REPORT_CONFIRMATION.timeout,
+      });
+      payload = received.payload;
+    } catch {
+      payload = null; // no answer in time
+    }
+
+    // Authority at the moment the answer is used, read from D1 now: the
+    // answer must come from the company and user who started the report,
+    // and that user must still be a member. A user removed while the report
+    // waited can't answer at all (every /mcp request re-checks membership),
+    // so the timeout path checks too, to give the real reason.
+    // Why it is idempotent: it only reads.
+    const checked = await step.do("check-confirmation", DB_STEP, async () => {
+      const starter = await resolveEnvelope(p.tenant);
+      if (!starter) {
+        return { go: false, reason: "Cancelled: the person who started this report is no longer a member of the company." } as const;
+      }
+      if (payload === null) {
+        return { go: false, reason: `Cancelled: nobody confirmed this report's size within ${REPORT_CONFIRMATION.timeout}. Nothing was built.` } as const;
+      }
+      const parsed = confirmationPayloadSchema.safeParse(payload);
+      if (!parsed.success || parsed.data.orgId !== p.tenant.orgId || parsed.data.userId !== p.tenant.userId) {
+        // Only tasks/update sends this event, for the run's own starter.
+        // Anything else is refused rather than trusted.
+        return { go: false, reason: "Cancelled: the answer did not come from the person who started this report." } as const;
+      }
+      if (!parsed.data.confirmed) return { go: false, reason: "Cancelled: you chose not to build this report." } as const;
+      return { go: true } as const;
+    });
+    answer = checked;
+
+    // Why it is idempotent: only a report still awaiting confirmation
+    // changes; a second run finds it running (or cancelled) and writes nothing.
+    const status = await step.do("answer-confirmation", DB_STEP, async () => {
+      const after = await answerConfirmation(database, p, answer);
+      log(answer.go ? "report_confirmed" : "report_cancelled", { ...ids, status: after, ...(answer.go ? {} : { reason: answer.reason }) });
+      return after;
+    });
+
+    if (!answer.go) return { status: "cancelled", reportId: p.reportId, reason: answer.reason };
+    if (status !== "running") {
+      // Cancelled by the user (tasks/cancel) while the answer was on its way.
+      return { status: "cancelled", reportId: p.reportId, reason: `The report was already ${status}; nothing was built.` };
+    }
+    return null;
   }
 }
