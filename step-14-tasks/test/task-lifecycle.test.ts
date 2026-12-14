@@ -180,6 +180,10 @@ describe("cancelling a task", () => {
     for (const user of [colleague, outsider]) {
       expect((await cancelTask(user, taskId)).error).toEqual(never.error);
     }
+    // Their attempts stopped nothing: the run is not terminated, and the
+    // starter's task still waits for its answer.
+    expect(await instanceStatus(owner, taskId)).not.toBe("terminated");
+    expect((await getTask(owner, taskId)).result.status).toBe("input_required");
 
     const ack = await cancelTask(owner, taskId);
     expect(ack.error, JSON.stringify(ack.error)).toBeUndefined();

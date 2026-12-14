@@ -384,6 +384,23 @@ const ATTEMPTS: Record<string, Attempt> = {
     expect(guessed.result).toBeUndefined();
     expect(guessed.error).toEqual(never.error); // the same "not found" as an id that never existed
     expectNoTraceOf(victim, guessed, `${attacker.label} -> ${victim.label} tasks/get`);
+
+    // Nor can the attacker cancel it or answer for it (prompt 6): the same
+    // "not found", and the victim's report is untouched in its own database.
+    const cancelled = await mcpRequest(attacker.admin, "tasks/cancel", { taskId: victimTask }, TASKS_CAPABILITIES);
+    expect(cancelled.error).toEqual(never.error);
+    const answered = await mcpRequest(
+      attacker.admin,
+      "tasks/update",
+      { taskId: victimTask, inputResponses: { "confirm-report-size": { action: "decline" } } },
+      TASKS_CAPABILITIES,
+    );
+    expect(answered.error).toEqual(never.error);
+    const row = await (victim.label === "A" ? withOwnerDb : withEnterpriseOwnerDb)(async (db) =>
+      (await db.query("select status from sales_reports where org_id = $1 and report_id = $2", [victim.admin.orgId, victimTask])).rows[0],
+    );
+    expect(row).toEqual({ status: "running" });
+
     // The victim still reads it.
     const theirs = await mcpRequest(victim.admin, "tasks/get", { taskId: victimTask }, TASKS_CAPABILITIES);
     expect(theirs.result).toMatchObject({ taskId: victimTask, status: "working" });
