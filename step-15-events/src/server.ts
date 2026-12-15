@@ -12,6 +12,7 @@ import { registerApproveReport } from "./tools/approve-report";
 import { registerGenerateSalesReport } from "./tools/generate-sales-report";
 import { registerTasks } from "./tasks/extension";
 import { registerEvents } from "./events/extension";
+import { registerListRecentEvents } from "./tools/list-recent-events";
 import { registerAnswerBusinessQuestion } from "./tools/answer-business-question";
 import { registerCompareDesigns } from "./tools/compare-designs";
 import { registerCreateOrder } from "./tools/create-order";
@@ -74,8 +75,11 @@ export function createServer(): McpServer {
   registerTasks(server);
 
   // The Events extension (step 15): order.created and
-  // sales.threshold_reached (src/schemas/events.ts). For now events/list.
+  // sales.threshold_reached (src/schemas/events.ts), by poll and webhook.
+  // list_recent_events reads the same events as a plain tool, for clients
+  // without the extension.
   registerEvents(server);
+  registerListRecentEvents(server);
 
   // Search by meaning (pgvector): the company's policies and catalogue,
   // cited, or an honest "not covered".

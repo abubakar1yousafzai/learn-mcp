@@ -118,11 +118,14 @@ export type SalesThresholdArguments = z.infer<typeof salesThresholdArgumentsSche
 
 export const salesThresholdPayloadSchema = z.strictObject({
   month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).describe("The month that reached its target, YYYY-MM."),
-  total: amount("The month's sales so far, including the order that crossed the target."),
+  total: amount("The month's sales so far, including the order that sent this event."),
   threshold: amount("The monthly target that was reached, from the company's settings."),
   currency,
   order_count: z.number().int().positive().describe("How many orders the month has so far."),
-  crossed_by_order_no: z.string().regex(/^SO-\d{1,9}$/).describe("The order that took the month over its target."),
+  crossed_by_order_no: z
+    .string()
+    .regex(/^SO-\d{1,9}$/)
+    .describe("The first order saved with the month at or above its target. The month may already have been above it before this order."),
 });
 export type SalesThresholdPayload = z.infer<typeof salesThresholdPayloadSchema>;
 
@@ -161,6 +164,8 @@ export type EventOccurrence<N extends EventName = EventName> = {
   timestamp: string; // ISO 8601
   data: EventPayload<N>;
   cursor?: string | null; // webhook only: poll gives the cursor once per answer
+  // The suggested next step (src/events/next-step.ts), under its own key.
+  _meta?: Record<string, unknown>;
 };
 
 // One entry of events/list (the spec's event descriptor). The schemas are

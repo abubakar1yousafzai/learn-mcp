@@ -3,6 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { seedCompany } from "../db/seed";
 import { connection, withDb } from "../src/db/client";
 import { withTenant } from "../src/db/tenant";
+import { decodeCursor } from "../src/events/store";
 import { signUpAndGetToken, type TestUser } from "./auth-helpers";
 import { callTool } from "./mcp-call";
 import { withOwnerDb } from "./owner-db";
@@ -135,7 +136,18 @@ const READ_CALLS: [string, Record<string, unknown>][] = [
   ["open_order_form", {}],
   ["get_import_status", {}],
   ["get_report_status", {}],
+  ["list_recent_events", { limit: 50 }],
 ];
+
+// list_recent_events' cursor also holds the time it was made (to flag one
+// older than 30 days), so two calls a minute apart differ there. Compare
+// only the event number it points at.
+function withoutCursorTime(result: any): any { // any: raw tool result
+  const cursor = result?.structuredContent?.cursor;
+  if (typeof cursor !== "string" || !result.structuredContent.events) return result;
+  const seq = decodeCursor(cursor)?.seq;
+  return { ...result, structuredContent: { ...result.structuredContent, cursor: `seq:${seq}` } };
+}
 
 // Runs every read call, following list_orders' cursor to the end.
 async function everyReadAnswer(): Promise<Record<string, unknown>> {
@@ -210,7 +222,7 @@ describe("query check: the same answers with row-level security bypassed", () =>
 
     const bypassed = await everyReadAnswer();
     for (const [call, result] of Object.entries(underRls ?? {})) {
-      expect(bypassed[call], call).toEqual(result);
+      expect(withoutCursorTime(bypassed[call]), call).toEqual(withoutCursorTime(result));
     }
     expect(Object.keys(bypassed)).toEqual(Object.keys(underRls));
   }, 180_000); // the same calls, straight to Neon without Hyperdrive

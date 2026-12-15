@@ -1,6 +1,7 @@
 import { type Skill, skillEntry } from "@modelcontextprotocol/server/ext/skills";
 import monthlySalesReview from "./monthly-sales-review/SKILL.md?raw";
 import narrativeTemplate from "./monthly-sales-review/references/narrative-template.md?raw";
+import salesEvents from "./sales-events/SKILL.md?raw";
 
 // Every skill URI this server serves starts with this.
 export const SKILLS_BASE_URI = "skill://stockroom/";
@@ -37,5 +38,8 @@ export async function sharedSkills(): Promise<ServedSkill[]> {
       "SKILL.md": monthlySalesReview,
       "references/narrative-template.md": narrativeTemplate,
     }),
+    // Step 15: what to do when order.created or sales.threshold_reached
+    // arrives (show the order, offer the month's report as a task).
+    await serveSkill("sales-events", { "SKILL.md": salesEvents }),
   ];
 }

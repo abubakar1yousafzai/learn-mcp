@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { seedCompany } from "../db/seed";
+import { encodeCursor } from "../src/events/store";
 import { ORDER_CREATED, SALES_THRESHOLD_REACHED } from "../src/schemas/events";
 import { signUpAndGetToken, type TestUser } from "./auth-helpers";
 import { callTool, EVENTS_CAPABILITIES, mcpRequest } from "./mcp-call";
@@ -8,9 +9,9 @@ import { withOwnerDb } from "./owner-db";
 // Emitting events (step 15, prompt 4): create_order writes order.created, and
 // sales.threshold_reached when a month reaches the company's target, into
 // the outbox in the order's own transaction; the events queue's consumer
-// then marks them published. events/poll reads them back, for the caller's
-// company only. Webhook delivery, duplicates and cross-company delivery are
-// tested in prompt 6.
+// then marks them published. events/poll and list_recent_events read them
+// back, for the caller's company only. Webhook delivery, duplicates and
+// cross-company delivery are in test/events-delivery.test.ts.
 
 let shop: TestUser;
 let other: TestUser;
@@ -176,6 +177,57 @@ describe("events/poll", () => {
     expect((await poll(shop, { name: ORDER_CREATED, arguments: {}, cursor: "abc" })).error?.code).toBe(-32602);
     expect((await poll(shop, { name: ORDER_CREATED, arguments: { org_id: other.orgId }, cursor: null })).error?.code).toBe(-32602);
     expect((await mcpRequest(shop, "events/poll", { name: ORDER_CREATED, arguments: {}, cursor: null })).error?.code).toBe(-32021);
+  });
+});
+
+describe("list_recent_events (the fallback tool)", () => {
+  it("lists the newest first, then only what is new since its cursor", async () => {
+    const first = await callTool(shop, "list_recent_events", { limit: 3 });
+    expect(first.isError, first.content?.[0]?.text).not.toBe(true);
+    const listed = first.structuredContent;
+    expect(listed.events.length).toBeGreaterThan(0);
+    expect(listed.has_more).toBe(false);
+    expect(listed.truncated).toBe(false);
+    // Newest first, each with its next step.
+    const times = listed.events.map((e: { timestamp: string }) => e.timestamp);
+    expect([...times].sort().reverse()).toEqual(times);
+    for (const event of listed.events) expect(event.next_step.tool).toMatch(/^(list_orders|generate_sales_report)$/);
+
+    // Nothing new yet.
+    const none = await callTool(shop, "list_recent_events", { after_cursor: listed.cursor });
+    expect(none.structuredContent.events).toEqual([]);
+    expect(none.content[0].text).toMatch(/No new events/);
+
+    // One order later, exactly its event, oldest first.
+    const placed = (await order("2026-11-29")).structuredContent;
+    const since = await callTool(shop, "list_recent_events", { after_cursor: listed.cursor, name: ORDER_CREATED });
+    expect(since.structuredContent.events.map((e: { event_id: string }) => e.event_id)).toEqual([`order.created:${placed.order_id}`]);
+    expect(since.structuredContent.events[0].next_step).toMatchObject({ tool: "list_orders", ask_first: false });
+    expect(since.content[0].text).toContain(placed.order_no);
+  });
+
+  it("pages with has_more when more events wait, and flags a cursor older than 30 days", async () => {
+    // A cursor from before the company's first event: every event, one a page.
+    const fromStart = encodeCursor({ seq: 0, at: Date.now() });
+    const page1 = (await callTool(shop, "list_recent_events", { after_cursor: fromStart, limit: 1 })).structuredContent;
+    expect(page1.events).toHaveLength(1);
+    expect(page1.has_more).toBe(true);
+    const page2 = (await callTool(shop, "list_recent_events", { after_cursor: page1.cursor, limit: 1 })).structuredContent;
+    expect(page2.events).toHaveLength(1);
+    expect(page2.events[0].event_id).not.toBe(page1.events[0].event_id);
+
+    const old = encodeCursor({ seq: 0, at: Date.now() - 31 * 24 * 60 * 60 * 1000 });
+    expect((await callTool(shop, "list_recent_events", { after_cursor: old, limit: 1 })).structuredContent.truncated).toBe(true);
+  });
+
+  it("refuses a cursor it didn't make, and shows another company nothing", async () => {
+    const bad = await callTool(shop, "list_recent_events", { after_cursor: "not-a-cursor" });
+    expect(bad.isError).toBe(true);
+    expect(bad.content[0].text).toMatch(/isn't a cursor/);
+
+    const theirs = await callTool(other, "list_recent_events", { limit: 50 });
+    expect(theirs.isError, theirs.content?.[0]?.text).not.toBe(true);
+    expect(theirs.structuredContent.events).toEqual([]);
   });
 });
 

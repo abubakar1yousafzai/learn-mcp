@@ -467,6 +467,28 @@ const ATTEMPTS: Record<string, Attempt> = {
     expect(status).toBe("awaiting_approval");
   },
 
+  list_recent_events: async (attacker, victim) => {
+    // The victim places an order, so their outbox has an order.created event
+    // with their order number in it, and lists it to get their own cursor.
+    const placed = await tool(victim.admin, "create_order", {
+      customer_id: victim.only.customer_id,
+      items: [{ product_id: victim.only.product_id, quantity: 1 }],
+    });
+    expect(placed.isError, JSON.stringify(placed)).not.toBe(true);
+    const victimEvent = `order.created:${placed.structuredContent.order_id}`;
+    const theirs = await tool(victim.admin, "list_recent_events", { limit: 5 });
+    expect(theirs.structuredContent.events.map((e: { event_id: string }) => e.event_id)).toContain(victimEvent);
+
+    // The attacker: the newest events, each name, and "since" the victim's
+    // own cursor from before the order. Only the attacker's events, ever.
+    const before = (await tool(victim.admin, "list_recent_events", { limit: 1, name: "sales.threshold_reached" })).structuredContent.cursor;
+    for (const args of [{}, { name: "order.created" }, { name: "sales.threshold_reached" }, { after_cursor: before }, { after_cursor: theirs.structuredContent.cursor }]) {
+      const result = await noTrace(attacker, victim, "list_recent_events", { ...args, limit: 50 });
+      expect(result.isError, JSON.stringify(result)).not.toBe(true);
+      expect(JSON.stringify(result), JSON.stringify(args)).not.toContain(placed.structuredContent.order_no);
+    }
+  },
+
   list_company_members: async (attacker, victim) => {
     const result = await noTrace(attacker, victim, "list_company_members", {});
     expect(result.structuredContent.members.map((m: { email: string }) => m.email).sort()).toEqual(

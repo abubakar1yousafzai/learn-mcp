@@ -1,5 +1,6 @@
 import type { ClientBase } from "pg";
 import { EVENT_LIMITS, type EventName, type EventOccurrence } from "../schemas/events";
+import { nextStepMeta } from "./next-step";
 
 // Reading and tidying one company's events in Neon (migration 0017). Every
 // function here runs inside forTenant or withTenant, so row-level security
@@ -38,13 +39,16 @@ type Row = { seq: string; event_id: string; name: EventName; data: unknown; crea
 export type StoredEvent = EventOccurrence & { seq: number };
 
 function toEvent(row: Row): StoredEvent {
+  // Written only after its schema passed (src/events/outbox.ts).
+  const data = row.data as EventOccurrence["data"];
   return {
     seq: Number(row.seq),
     eventId: row.event_id,
     name: row.name,
     timestamp: row.created_at.toISOString(),
-    // Written only after its schema passed (src/events/outbox.ts).
-    data: row.data as EventOccurrence["data"],
+    data,
+    // What the model can do about it: one tool call (prompt 5).
+    _meta: nextStepMeta(row.name, data),
   };
 }
 
