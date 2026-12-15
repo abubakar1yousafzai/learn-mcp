@@ -1,0 +1,72 @@
+import { exports } from "cloudflare:workers";
+import { MCP_URL, type TestUser } from "./auth-helpers";
+
+// Calls one tool through the real /mcp endpoint, as a signed-in test user,
+// and returns the tool result (content, structuredContent, isError).
+
+const PROTOCOL_VERSION = "2026-07-28";
+const META = {
+  "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
+  "io.modelcontextprotocol/clientInfo": { name: "tool-test", version: "1.0.0" },
+  "io.modelcontextprotocol/clientCapabilities": {},
+};
+
+export async function callTool(user: TestUser, name: string, args: Record<string, unknown>): Promise<any> { // any: raw tool result from the wire
+  const response = await exports.default.fetch(MCP_URL, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${user.token}`,
+      host: "localhost:8787",
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "mcp-protocol-version": PROTOCOL_VERSION,
+      "mcp-method": "tools/call",
+      "mcp-name": name,
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args, _meta: META } }),
+  });
+  const text = await response.text();
+  const data = text.startsWith("{") ? text : (text.split("\n").find((l) => l.startsWith("data:")) ?? "").slice(5);
+  return JSON.parse(data).result;
+}
+
+// The capabilities a client sends to say it supports the Tasks extension
+// (step 14).
+export const TASKS_CAPABILITIES = { extensions: { "io.modelcontextprotocol/tasks": {} } };
+
+// The same for the Events extension (step 15).
+export const EVENTS_CAPABILITIES = { extensions: { "io.modelcontextprotocol/events": {} } };
+
+// Sends any MCP request through the real /mcp endpoint, with the client
+// capabilities given, and returns the whole JSON-RPC answer, so a test can
+// read either its result or its error. The Mcp-Name header carries what the
+// spec says it must: the tool name for tools/call, the task id for tasks/*.
+export async function mcpRequest(
+  user: TestUser,
+  method: string,
+  params: Record<string, unknown>,
+  capabilities: Record<string, unknown> = {},
+): Promise<{ result?: any; error?: { code: number; message: string; data?: unknown } }> { // any: raw result from the wire
+  const name = typeof params.name === "string" ? params.name : typeof params.taskId === "string" ? params.taskId : undefined;
+  const response = await exports.default.fetch(MCP_URL, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${user.token}`,
+      host: "localhost:8787",
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "mcp-protocol-version": PROTOCOL_VERSION,
+      "mcp-method": method,
+      ...(name === undefined ? {} : { "mcp-name": name }),
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method,
+      params: { ...params, _meta: { ...META, "io.modelcontextprotocol/clientCapabilities": capabilities } },
+    }),
+  });
+  const text = await response.text();
+  const data = text.startsWith("{") ? text : (text.split("\n").find((l) => l.startsWith("data:")) ?? "").slice(5);
+  return JSON.parse(data);
+}
