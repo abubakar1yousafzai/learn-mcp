@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { setRole, signUpAndGetToken, type TestUser } from "./auth-helpers";
+import { needsConfirmation } from "./mcp-call";
 import { withOwnerDb } from "./owner-db";
 import { rpc } from "./tenancy/fixtures";
 
@@ -150,7 +151,16 @@ const HEADINGS = [
 
 const as = (who: TestUser) => async (method: string, params: Record<string, unknown> = {}) =>
   (await rpc(who.token, method, params, method === "resources/read" ? (params.uri as string) : method === "tools/call" ? (params.name as string) : undefined)).message;
-const save = (who: TestUser, args: Record<string, unknown>) => as(who)("tools/call", { name: "update_company_playbook", arguments: args });
+// update_company_playbook asks for confirmation first (step 16); save()
+// confirms like a user who says yes.
+const save = async (who: TestUser, args: Record<string, unknown>) => {
+  const first = await as(who)("tools/call", { name: "update_company_playbook", arguments: args });
+  if (!needsConfirmation(first.result)) return first;
+  return as(who)("tools/call", {
+    name: "update_company_playbook",
+    arguments: { ...args, confirmation_token: first.result.structuredContent.confirmation_token },
+  });
+};
 const playbookEntry = async (who: TestUser) =>
   (await as(who)("skills/list")).result.skills.find((skill: { uri: string }) => skill.uri === PLAYBOOK);
 const playbookText = async (who: TestUser): Promise<string> => (await as(who)("resources/read", { uri: PLAYBOOK })).result.contents[0].text;

@@ -6,6 +6,7 @@ import { embed } from "../ai/embed";
 import { forTenant } from "../db/tenant";
 import { mergeProducts, type ProductHit, searchProducts, thresholdFor } from "../policies/search";
 import { tenantOf } from "../tenant/context";
+import { isPlainLine } from "../schemas/plain-text";
 import { embeddingError, storageError, toolError } from "./errors";
 import { count } from "./inputs";
 
@@ -22,6 +23,8 @@ const inputSchema = z.object({
     .trim()
     .min(3, { error: "looking_for must be at least 3 characters." })
     .max(200, { error: "looking_for can be at most 200 characters." })
+    // Step 16: one line of plain text (src/schemas/plain-text.ts).
+    .refine(isPlainLine, { error: "looking_for must be one line of plain text, with no line breaks, tabs or invisible characters." })
     .describe("What the customer needs in their own words, or a product code or name, e.g. 'something to keep coffee hot to go' or '4x6'."),
   limit: count("limit", 1, 10, 5).describe("How many products at most, 1 to 10. Default 5."),
 });

@@ -307,7 +307,7 @@ describe("what row-level security doesn't cover (lesson 19.10)", () => {
           order by c.relname`,
       ),
     );
-    expect(rows.map((row) => row.name)).toEqual(expect.arrayContaining([...TABLES, "company_settings", "company_playbook", "tenants", "policy_documents", "policy_passages", "imports", "import_rows", "sales_reports", "event_outbox", "event_subscribers"]),
+    expect(rows.map((row) => row.name)).toEqual(expect.arrayContaining([...TABLES, "company_settings", "company_playbook", "tenants", "policy_documents", "policy_passages", "imports", "import_rows", "sales_reports", "event_outbox", "event_subscribers", "audit_log"]),
     );
     for (const row of rows) expect(row, row.name).toEqual({ name: row.name, enabled: true, forced: true, policy: true });
   });

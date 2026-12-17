@@ -6,6 +6,7 @@ import { embed } from "../ai/embed";
 import { forTenant } from "../db/tenant";
 import { aboveThreshold, type PassageHit, searchPolicies, thresholdFor } from "../policies/search";
 import { tenantOf } from "../tenant/context";
+import { isPlainLine } from "../schemas/plain-text";
 import { embeddingError, storageError, toolError } from "./errors";
 
 // Answers a policy question from the company's own documents, by meaning,
@@ -25,6 +26,8 @@ const inputSchema = z.object({
     .trim()
     .min(3, { error: "question must be at least 3 characters." })
     .max(500, { error: "question can be at most 500 characters." })
+    // Step 16: one line of plain text (src/schemas/plain-text.ts).
+    .refine(isPlainLine, { error: "question must be one line of plain text, with no line breaks, tabs or invisible characters." })
     .describe("The user's policy question, in their own words, e.g. 'can I give a new customer 20% off?'."),
 });
 

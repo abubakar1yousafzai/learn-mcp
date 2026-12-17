@@ -7,6 +7,7 @@ import { forTenant } from "../db/tenant";
 import { replaceDocument } from "../policies/replace";
 import { splitRules } from "../policies/split";
 import { tenantOf } from "../tenant/context";
+import { isPlainLine, isPlainText } from "../schemas/plain-text";
 import { embeddingError, forbidden, storageError, toolError } from "./errors";
 import { checkWriteLimit } from "./write-limit";
 
@@ -40,6 +41,8 @@ const inputSchema = z.object({
     .trim()
     .min(1, { error: "title can't be empty." })
     .max(120, { error: "title can be at most 120 characters." })
+    // Step 16: titles are shown in citations: one plain line.
+    .refine(isPlainLine, { error: "title must be one line of plain text, with no line breaks, tabs or invisible characters." })
     .describe("The title people will see in citations, e.g. 'Discounts'."),
   text: z
     .string({ error: "text must be text." })
@@ -47,6 +50,10 @@ const inputSchema = z.object({
     .max(MAX_CHARS, {
       error: `The document is too large: text can be at most ${MAX_CHARS.toLocaleString("en-US")} characters. Split it into several documents (one per topic) and add each one.`,
     })
+    // Step 16: rules reach the model as passages. Line breaks are fine;
+    // invisible characters, which could hide text from the admin who reads
+    // the document, are not.
+    .refine(isPlainText, { error: "text can't contain invisible or control characters (other than line breaks and tabs)." })
     .describe(
       "The whole document, with one numbered rule per line ('1. ...', '2. ...'). Each numbered rule becomes one " +
         "searchable passage, cited by its line number in this text. Lines that aren't numbered rules are kept out of search.",

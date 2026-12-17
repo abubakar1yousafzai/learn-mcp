@@ -19,10 +19,12 @@ import { checkWriteLimit } from "./write-limit";
 
 export const reportInputSchema = z.object({
   end_month: z
-    .string()
+    .string({ error: "end_month must look like 2026-11 (year, then month)." })
     // Plain syntax on purpose: clients check this pattern with their own
     // regex engines (see test/stateless.test.ts).
     .regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/, { error: "end_month must look like 2026-11 (year, then month)." })
+    // Step 16: no report reaches back before the data could exist.
+    .refine((month) => month >= "2000-01", { error: "end_month must be 2000-01 or later." })
     .optional()
     .describe(
       "The last month the report covers, as YYYY-MM, for the 12 months ending with it. " +

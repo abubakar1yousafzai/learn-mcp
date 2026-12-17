@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { Client } from "pg";
 import type { TestProject } from "vitest/node";
@@ -34,6 +35,8 @@ declare module "vitest" {
     testEnterpriseOwnerUrl: string;
     // The migration files the setup applied, in order.
     migrationNames: string[];
+    // A fresh random CONFIRMATION_HMAC_KEY for this run (32 bytes, base64).
+    testConfirmationKey: string;
   }
 }
 
@@ -85,6 +88,7 @@ export default async function setup(project: TestProject): Promise<() => Promise
   project.provide("testEnterpriseConnectorUrl", enterprise.connectorUrl);
   project.provide("testEnterpriseOwnerUrl", enterprise.ownerUrl);
   project.provide("migrationNames", files.map((file) => file.name));
+  project.provide("testConfirmationKey", randomBytes(32).toString("base64"));
 
   return teardown;
 }

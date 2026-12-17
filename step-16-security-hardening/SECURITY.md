@@ -1,6 +1,6 @@
 # Stockroom MCP server: threat model (step 16)
 
-This is the threat model of the Stockroom sales assistant as copied from step 15, before any step 16 hardening. It lists what we protect, who might attack it, where they can get in, what already stops them, and the top risks, ranked. Later prompts of this step fill in the **Fix** and **Test** columns, so this file grows into the answer to a client's security questionnaire.
+This is the threat model of the Stockroom sales assistant. Sections 1 to 4 describe the server as copied from step 15; section 5 ranks the risks found then, and says for each one how step 16 fixed it, which test proves it, and what is left (the residual). Section 8 lists every secret and how to rotate it. Together they answer a client's security questionnaire.
 
 - **Server:** `learn-mcp-step-16` (Cloudflare Worker), MCP at `/mcp`, OAuth at `/api/auth/*`.
 - **Reviewed:** 2026-12-15, the whole server: auth and sign-in pages, the tenant module, 28 tools, widget resources and the four widgets, the skills extension, the UserState Durable Object, the order-imports and events queues, the sales-report Workflow, Tasks and Events (poll and webhook).
@@ -74,20 +74,20 @@ This is the threat model of the Stockroom sales assistant as copied from step 15
 
 ## 5. Top risks, ranked
 
-Ranked by likelihood times impact, after the controls above. **Fix in** names the prompt of this step that addresses it. **Test** is filled in by prompt 7.
+Ranked by likelihood times impact, after the controls in section 4 (as found before step 16). **Fixed in** is the prompt of step 16 that fixed it; **Tests** are the files that prove the fix (run with `npm test`); **Residual** is what is still open, on purpose or for later.
 
-| # | Risk | Attackers | Likelihood | Impact | Fix in | Test |
+| # | Risk | Likelihood | Impact | Fixed in | Tests | Residual |
 | --- | --- | --- | --- | --- | --- | --- |
-| R1 | Prompt injection through stored text causes a write | A2, A7 | High | High | 5 | |
-| R2 | No server-enforced confirmation for destructive or privileged tools | A7, model mistakes | High | High | 4 | |
-| R3 | Abuse of the public auth endpoints | A1, A2 | Medium | High | 6 | |
-| R4 | Over-broad tokens, no per-tool scopes | A6 | Medium | High | 3 | |
-| R5 | No durable audit log | All | High | Medium | 6 | |
-| R6 | Cost and denial of service through read tools | A2, A6, A7 | Medium | Medium | 6 | |
-| R7 | Webhook data leaving, and residual SSRF | A3, A7, A8 | Low | Medium | 5, 6 | |
-| R8 | Secret handling and rotation | A9 | Low | Critical | 6 | |
-| R9 | Cross-tenant leak regression | A3 | Low | Critical | every prompt | |
-| R10 | Token validation is not proven by our own tests | A5, A6 | Low | High | 3, 7 | |
+| R1 | Prompt injection through stored text causes a write | High | High | 5 | `test/injection.test.ts`, `test/input-limits.test.ts`, `test/confirmations.test.ts` | Low: a model can still be misled in what it says; every destructive write needs the user |
+| R2 | No server-enforced confirmation for destructive or privileged tools | High | High | 4 | `test/confirmations.test.ts` | Low: three smaller writes are not confirmed (see R2) |
+| R3 | Abuse of the public auth endpoints | Medium | High | 7 | `test/security-risks.test.ts` (R3), `test/injection.test.ts` (names) | Medium: free sign-up without email verification |
+| R4 | Over-broad tokens, no per-tool scopes | Medium | High | 3 | `test/token-scopes.test.ts`, `test/architecture.test.ts` | Low |
+| R5 | No durable audit log | High | Medium | 6 | `test/audit-and-limits.test.ts`, `test/roles.test.ts`, `test/security-risks.test.ts` (R9) | Low: no retention job yet |
+| R6 | Cost and denial of service through read tools | Medium | Medium | 6 | `test/audit-and-limits.test.ts`, `test/write-limit.test.ts` | Low |
+| R7 | Webhook data leaving, and residual SSRF | Low | Medium | 6, 7 | `test/security-risks.test.ts` (R7), `test/events-webhook.test.ts`, `test/audit-and-limits.test.ts` | Low: DNS rebinding window |
+| R8 | Secret handling and rotation | Low | Critical | 4, 6 | `test/audit-and-limits.test.ts` (no secret in logs, errors or results) | Low: `BETTER_AUTH_SECRET` rotation needs versioned secrets (section 8) |
+| R9 | Cross-tenant leak regression | Low | Critical | every prompt | `test/tenancy/*`, `test/data-matrix.test.ts`, `test/security-risks.test.ts` (R9), `test/confirmations.test.ts` | Low: event cursors are unsigned (row-level security holds) |
+| R10 | Token validation is not proven by our own tests | Low | High | 3 | `test/token-scopes.test.ts`, `test/auth.test.ts` | None known |
 
 ### R1. Prompt injection through stored text causes a write
 
@@ -102,7 +102,11 @@ Ranked by likelihood times impact, after the controls above. **Fix in** names th
 
 **Current control.** The role check, the write limit, two tool outputs marked as data, and the playbook fencing. There is no general marking of untrusted fields, and nothing stops an injected write (see R2).
 
-**Planned fix (prompt 5).** Mark every outsider-written field as untrusted data in tool results; never put data into a user-role widget message; keep widgets escaping; add a test where a display name holds an injected instruction and show that no write follows.
+**Fix (prompt 5).** Every tool whose result carries text people typed is marked as data: its first text block opens with a note, and `_meta["io.stockroom/untrusted-data"]` names the parts (`src/tools/untrusted.ts`, 15 tools, plus `events/poll`). All 28 tools are classified, and an unclassified tool stops the server at startup. Display and company names must be one plain line of at most 80 characters (`src/auth/create-auth.ts`); search questions and policy titles must be plain text. The order-form widget sends only ids and numbers to the model, never names; the sales chart quotes names and says they are data. Widgets stay React-escaped with no `innerHTML`. The backstop is R2: a write the injection asks for still needs the user to type a confirmation.
+
+**Test.** `test/injection.test.ts`: a display name holding an instruction comes back marked as data, reading it changes nothing, an obedient model's `remove_member` only gets a confirmation and nothing changes, its author (a member) is refused, names with line breaks or invisible characters are refused at sign-up, and a CSV row holding an instruction never becomes an order and its text never comes back. `test/input-limits.test.ts` checks the plain-text rules.
+
+**Residual.** A model can still be misled in what it *says*. `create_order`, `add_policy_document` and `clear_draft` are not confirmed (see R2); they are scoped, role-checked, rate-limited and audited.
 
 ### R2. No server-enforced confirmation for destructive or privileged tools
 
@@ -110,7 +114,11 @@ Ranked by likelihood times impact, after the controls above. **Fix in** names th
 
 **Impact.** A model mistake or an injection (R1) removes people, changes settings, or makes someone admin, with no approval from the user.
 
-**Planned fix (prompt 4).** Form-mode elicitation through `input_required`, with `requestState` sealed by HMAC (`createRequestStateCodec`) and bound to company, user, tool, arguments and a short expiry; the user types the order number or the named word. A two-call fallback with a sealed confirmation token for clients without elicitation. Tests for missing, changed, expired, other-user and other-company state.
+**Fix (prompt 4).** `src/tools/confirm.ts`: `remove_member` (type the email), `update_company_settings` (type UPDATE), `update_company_playbook` (type REPLACE) and `invite_member` as admin (type the email) answer `input_required` with a form-mode elicitation that says exactly what will happen, asking for one plain text field only. The `requestState` is sealed with HMAC-SHA256 by SDK v2's `createRequestStateCodec` under the `CONFIRMATION_HMAC_KEY` Worker secret, bound to company, user, OAuth client, tool, mode and a SHA-256 of the arguments, and lasts 5 minutes. Clients without elicitation get two calls: a summary and a sealed `confirmation_token`, which the second call must send back.
+
+**Test.** `test/confirmations.test.ts`: the form, acting on the typed answer, asking again on a mismatch, nothing on decline, and refusals for a missing, changed, expired, other-user and other-company `requestState` or token, and for a form state sent back as a token.
+
+**Residual.** Not confirmed, by decision: `add_policy_document` (replace), `clear_draft`, and `generate_sales_report`'s `confirm_size` boolean on the two-call path (it only decides a report's size; it changes no data). A confirmation is not single-use within its 5 minutes; the four tools are idempotent, so a repeat changes nothing.
 
 ### R3. Abuse of the public auth endpoints
 
@@ -122,7 +130,11 @@ Ranked by likelihood times impact, after the controls above. **Fix in** names th
 
 **Impact.** Account takeover for weak passwords; D1 filled with junk users, companies and clients (D1 free-plan limits, cost). A2 gets an easy foothold.
 
-**Planned fix (prompt 6).** A Cloudflare rate-limiting binding per IP on sign-in, sign-up and DCR, and per user on `/mcp`. Check the Better Auth limiter and turn it on with storage that works on Workers. Decide whether DCR stays open now that CIMD is preferred.
+**Fix (prompt 7).** Better Auth's limiter was off on Workers (it turns itself on only when `NODE_ENV` is `production`, and counts in memory per instance). It is now on, counting in D1 (`migrations/0003_rate_limit.sql`) per client IP from Cloudflare's `cf-connecting-ip` header, which a client can't set: sign-in and sign-up 3 per 10 seconds, OAuth client registration 5 per minute, every other auth path 100 per 10 seconds. Display and company names are validated (R1).
+
+**Test.** `test/security-risks.test.ts` (R3): the 4th sign-in from one IP within 10 seconds gets 429 while another IP is untouched, the 6th registration gets 429, and the count is in D1.
+
+**Residual.** Sign-up has no email verification, so one IP can still make a few accounts a minute. Requests without `cf-connecting-ip` (local dev and tests only) are not limited. DCR stays open for clients that don't support CIMD.
 
 ### R4. Over-broad tokens, no per-tool scopes
 
@@ -130,7 +142,11 @@ Ranked by likelihood times impact, after the controls above. **Fix in** names th
 
 **Impact.** A6 gets the user's full power, including admin tools for an admin.
 
-**Planned fix (prompt 3).** Scopes per tool group (for example read, write, admin) checked with SDK v2's `requireScopes`, a precise 403 with a `scope=` challenge, the role check kept in the database. Tests for a token without the needed scope.
+**Fix (prompt 3).** Three scopes, `stockroom:read`, `stockroom:write` and `stockroom:admin` (`src/auth/scopes.ts`), checked per tool with SDK v2's `requireScopes`, and for resources, skills, events and tasks by a gate in `src/index.ts`. A missing scope gets 403 `insufficient_scope` naming the scope. The admin role is still read from the database on every request.
+
+**Test.** `test/token-scopes.test.ts` (each scope missing, for tools and other methods; a member with every scope still refused by role); `test/architecture.test.ts` (every tool declares its scope).
+
+**Residual.** Clients ask for all three scopes at sign-in (a decision for now), so step-up is not used.
 
 ### R5. No durable audit log
 
@@ -138,7 +154,11 @@ Ranked by likelihood times impact, after the controls above. **Fix in** names th
 
 **Impact.** We can't answer "who removed this person" or "which call created these orders", can't spot an injection-driven write afterwards, and fail a common questionnaire item.
 
-**Planned fix (prompt 6).** An append-only audit table in Neon (company, user, tool, time, result, a short non-personal summary, never secrets or full personal data), under row-level security, written for every write and refusal.
+**Fix (prompt 6).** `audit_log` in Neon (`db/migrations/0018_audit_log.sql`), written for every tool call by `src/audit/audit.ts`: user and client ids, tool, time, duration, outcome (`ok`, `error`, `refused`, `rate_limited`, `confirmation_asked`) and request id. Never arguments, results, names, emails or tokens. Row-level security per company; the app may insert and read, never update or delete.
+
+**Test.** `test/audit-and-limits.test.ts` (rows and outcomes, nothing personal); `test/roles.test.ts` (no update, delete or truncate); `test/security-risks.test.ts` (R9: a company sees and writes only its own rows).
+
+**Residual.** No retention job yet. Non-tool methods (`events/subscribe`, `tasks/cancel`) are only in the `mcp_request` log line. A failed audit write is logged, not retried.
 
 ### R6. Cost and denial of service through read tools
 
@@ -146,7 +166,11 @@ Ranked by likelihood times impact, after the controls above. **Fix in** names th
 
 **Impact.** A looping model, a stolen token or an injection runs up the Workers AI and Neon bills and slows every company on the shared database.
 
-**Planned fix (prompt 6).** A per-user read limit (UserState or the rate-limiting binding), and a cap on subscriptions per user.
+**Fix (prompt 6).** A per-user read limit, 60 a minute (`READ_LIMIT_PER_MINUTE`), on every read-only tool (`src/tools/read-limit.ts`) and every other `/mcp` method (`src/index.ts`, 429 with `Retry-After`), counted in the user's UserState object beside the write limit (20 a minute).
+
+**Test.** `test/audit-and-limits.test.ts` (a full minute refuses a read tool and `tools/list`, per user, forgotten after a minute, writes not counted as reads); `test/write-limit.test.ts`.
+
+**Residual.** Limits are per user, not per company: a company with many users can make more calls. Reads fail open if the counter can't be reached (writes fail closed).
 
 ### R7. Webhook data leaving, and residual SSRF
 
@@ -154,7 +178,11 @@ Ranked by likelihood times impact, after the controls above. **Fix in** names th
 
 **Impact.** Company data reaches a third party; a small chance of reaching an internal address (Cloudflare's own blocking is the second guard).
 
-**Planned fix (prompts 5 and 6).** Record every subscription in the audit log; let admins list and end subscriptions, or limit subscribing to admins; cap subscriptions; document the rebinding residual. Encrypting webhook secrets at rest is optional (the Durable Object storage is already private to this Worker).
+**Fix (prompts 6 and 7).** `events/subscribe` and `events/unsubscribe` count against the user's write limit, so a steered client can't flood the verification step. The webhook secret is never returned or logged, and error messages are redacted (R8). The SSRF checks from step 15 stay.
+
+**Test.** `test/security-risks.test.ts` (R7: subscribe refused with 429 once the write minute is full); `test/events-webhook.test.ts` (https only, private and internal addresses refused, signatures); `test/audit-and-limits.test.ts` (no secret in logs or results).
+
+**Residual.** The DNS-rebinding window (a Worker's fetch can't be pinned to the checked address; Cloudflare's own blocking is the second guard). Any member may subscribe, as any member may read orders. Secrets sit in plain form in the user's Durable Object storage, private to this Worker.
 
 ### R8. Secret handling and rotation
 
@@ -162,7 +190,11 @@ Ranked by likelihood times impact, after the controls above. **Fix in** names th
 
 **Impact.** A leak of the owner string skips row-level security entirely; a leak of `BETTER_AUTH_SECRET` allows forged sessions. Rotating without a plan logs everyone out or breaks deploys.
 
-**Planned fix (prompt 6).** A rotation table (what, where, how, what breaks) for every secret; a check that no secret reaches code, logs, errors or tool results; least-privilege API keys for CI where Neon allows.
+**Fix (prompts 4 and 6).** No secret in code or config (only `bindings.secret()` declarations and `.example` files are tracked). Confirmations have their own key, `CONFIRMATION_HMAC_KEY`, so rotating it signs nobody out. Error messages go through `redactSecrets` (`src/db/log-error.ts`). Section 8 lists every secret and how to rotate it.
+
+**Test.** `test/audit-and-limits.test.ts`: passwords, query secrets, bearer tokens, JWTs and webhook secrets are cut from error messages, and a run of calls (ok, refused, confirmations, errors) writes no token, `BETTER_AUTH_SECRET`, `CONFIRMATION_HMAC_KEY` or email to the logs, and no secret to a result.
+
+**Residual.** `BETTER_AUTH_SECRET` can't be swapped without signing everyone out until the server moves to Better Auth's versioned `BETTER_AUTH_SECRETS`; the JWT signing key is not rotated on a timer yet (section 8).
 
 ### R9. Cross-tenant leak regression
 
@@ -170,7 +202,11 @@ Ranked by likelihood times impact, after the controls above. **Fix in** names th
 
 **Impact.** Total: one company's data reaches another, which fails the step outright.
 
-**Planned fix.** Keep `test/tenancy` green after every prompt of this step, and add each new tool or table to the data matrix. Optionally sign event cursors and bind them to company and user, as `list_orders` cursors already are.
+**Fix (every prompt).** The cross-tenant suite stayed green through step 16. New tables and state follow the rules: `audit_log` has forced row-level security; confirmations are bound to company and user; the read limit lives in the user's own `org:<orgId>:user:<userId>` object.
+
+**Test.** `test/tenancy/*` and `test/data-matrix.test.ts` (every table with `org_id` has forced row-level security, now including `audit_log`); `test/security-risks.test.ts` (R9: one company's connection sees and writes only its own audit rows); `test/confirmations.test.ts` (another company's admin replaying a confirmation is refused).
+
+**Residual.** Event cursors are still unsigned; row-level security and the `org_id` filter keep a crafted cursor inside the caller's company.
 
 ### R10. Token validation is not proven by our own tests
 
@@ -178,7 +214,9 @@ Ranked by likelihood times impact, after the controls above. **Fix in** names th
 
 **Impact.** A library update or a config change (for example a different `baseURL`) could weaken the check without any test failing.
 
-**Planned fix (prompts 3 and 7).** Tests for a wrong audience, a wrong issuer, an expired token and a removed member, each refused with the right status.
+**Fix and test (prompt 3).** `test/token-scopes.test.ts`: no token (401 with the resource metadata and scopes), a token for another audience, from another issuer, expired, or with a forged signature (each 401 `invalid_token`), against a control that passes. `test/auth.test.ts`: a valid token of a removed member gets 403, and a demotion counts on the next request.
+
+**Residual.** None known.
 
 ## 6. Out of scope, or accepted
 
@@ -189,6 +227,25 @@ Ranked by likelihood times impact, after the controls above. **Fix in** names th
 
 ## 7. Open questions to verify
 
-- Is Better Auth's rate limiter active on Workers, and with which storage? (R3)
+- ~~Is Better Auth's rate limiter active on Workers?~~ Answered in step 16: it was off (no `NODE_ENV`, memory storage). Now on, in D1 (R3).
 - What are the access and refresh token lifetimes, and are refresh tokens rotated on use? (R4, R10)
 - How many days do Workers Logs keep on the free plan? (R5)
+
+## 8. Secrets and how to rotate them
+
+Checked in step 16 (prompt 6): no secret is written in code or config (only `bindings.secret()` declarations and `.example` placeholders are tracked); logs carry ids only, never a token, secret, URL or email; error messages pass through `redactSecrets` (`src/db/log-error.ts`), which cuts connection-string passwords, secrets in URL queries, bearer tokens, JWTs and webhook secrets; tool results carry no secret (`events/subscribe` never returns the webhook secret). `test/audit-and-limits.test.ts` checks the logs and results of a run of calls for the tokens, `BETTER_AUTH_SECRET` and `CONFIRMATION_HMAC_KEY`. The one secret-looking string in the tests is the Standard Webhooks spec's public test vector.
+
+Rotate on a schedule (every 90 days is a sensible default) and at once after any suspected leak. Try each rotation on the `step-16-dev` branch and `npm run dev` first.
+
+| Secret | Where it lives | How to rotate | What breaks, and for how long |
+| --- | --- | --- | --- |
+| `CONFIRMATION_HMAC_KEY` | Worker secret; `.dev.vars` locally | Make a new random value (32 bytes, base64) and run `npx cf workers secrets update CONFIRMATION_HMAC_KEY` in your own terminal. | Confirmations already handed out (at most 5 minutes old) are refused; the user is simply asked again. Nothing else. |
+| `BETTER_AUTH_SECRET` | Worker secret; `.dev.vars` | Not a plain swap: Better Auth encrypts the JWT signing key in D1 (`jwks`) with it, so a new value alone makes every token signature fail. Move to Better Auth's versioned `BETTER_AUTH_SECRETS` (`2:new,1:old`, newest first), which encrypts with the new secret and still decrypts with the old; that needs a small change to `src/auth/auth.ts` (to verify on `step-16-dev` first). Without it: set the new secret and delete the rows of the D1 `jwks` table so a new key pair is made. | Without versioned secrets: every session, every access token and every `list_orders` cursor (its key is derived from this secret) stops working; users connect again. |
+| JWT signing key (D1 `jwks`) | D1, encrypted with `BETTER_AUTH_SECRET` | Better Auth's jwt plugin can rotate it on a timer (`jwks.rotationInterval`, with a grace period that keeps the old public key published). Not switched on yet. | With the grace period: nothing; tokens signed with the old key stay valid until they expire. |
+| Hyperdrive origin passwords (`stockroom_app` on each Neon branch) | Inside each Hyperdrive config; never in the Worker | Reset the `stockroom_app` password on the branch in the Neon console, then update the Hyperdrive config with `npx cf hyperdrive update <id>` in your own terminal (the password must not pass through a chat). Do the shared and the enterprise config. | Queries fail between the password reset and the Hyperdrive update: do both within a minute, at a quiet time. |
+| Owner connection strings (`.env.migrate`) | Your machine only, git-ignored | Reset the owner role's password in the Neon console and edit `.env.migrate`. | Only migrations and seeding, until the file is updated. |
+| Local connection strings (`.env`) | Your machine only, git-ignored | Same as above for the `step-16-dev` branch. | Only `npm run dev`. |
+| `NEON_API_KEY` | `.env.test` locally; a GitHub Actions secret | Create a new key in the Neon console, update `.env.test` and the repository secret on GitHub, then revoke the old key. | Test runs between the revoke and the update. |
+| Webhook secrets (`whsec_...`) | Each user's UserState Durable Object, written by `events/subscribe` | Chosen by the subscriber, not by us: they subscribe again with a new secret (same URL replaces the old subscription). | Nothing, if the receiver accepts both secrets for a moment. |
+| OAuth client secrets (D1) | D1, for clients registered with a secret | Clients here are public (PKCE, CIMD), so there is none to rotate today. | None. |
+| `STRIPE_*` (step 20) | Not yet | To be added in step 20. | None. |

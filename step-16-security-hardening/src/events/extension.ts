@@ -25,6 +25,7 @@ import { eventDescriptors } from "./definitions";
 import { canonicalArguments } from "./match";
 import { addSubscriber, decodeCursor, encodeCursor, latestSeq, readEvents, removeSubscriber } from "./store";
 import { checkCallbackUrl, secretBytes, verifyEndpoint } from "./webhook";
+import { untrustedMeta } from "../tools/untrusted";
 
 // The MCP Events extension (io.modelcontextprotocol/events, Beta), step 15.
 //
@@ -153,6 +154,8 @@ export function registerEvents(server: McpServer): void {
       hasMore: page.hasMore,
       // Drain at once while more is waiting; otherwise come back later.
       nextPollMs: page.hasMore ? 0 : EVENT_LIMITS.nextPollMs,
+      // Step 16: event data (customer names) is company data, not instructions.
+      _meta: untrustedMeta(["events: event data, such as customer names"]),
     };
   });
 

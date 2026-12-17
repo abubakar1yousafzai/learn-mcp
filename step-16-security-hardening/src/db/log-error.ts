@@ -17,8 +17,21 @@ export function errorForLog(error: unknown): Record<string, string> {
     }
     return fields;
   }
-  if (error instanceof Error) return { kind: error.name, message: error.message };
+  if (error instanceof Error) return { kind: error.name, message: redactSecrets(error.message) };
   return { kind: typeof error };
+}
+
+// Step 16: a library's message can quote what it was given: a connection
+// string with its password, a URL with a token in it, a bearer token, a
+// webhook secret. Those are cut out before the message reaches the logs.
+export function redactSecrets(text: string): string {
+  return text
+    .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi, "$1[redacted]@") // user:password@ in a URL
+    .replace(/([?&](?:token|key|secret|password|sig|signature|code)=)[^&\s]+/gi, "$1[redacted]") // secrets in a query
+    .replace(/\b(bearer)\s+[A-Za-z0-9._~+/-]+=*/gi, "$1 [redacted]") // Authorization values
+    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, "[redacted jwt]") // JWTs
+    .replace(/\bwhsec_[A-Za-z0-9+/=]+/g, "whsec_[redacted]") // webhook secrets
+    .slice(0, 500);
 }
 
 // pg's DatabaseError: a five-character SQLSTATE code, like 23505.

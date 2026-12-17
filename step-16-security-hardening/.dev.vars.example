@@ -6,6 +6,12 @@
 # In production it is set with: npx cf workers secrets update BETTER_AUTH_SECRET
 BETTER_AUTH_SECRET=replace-with-a-long-random-value
 
+# Seals the confirmations of destructive tools (src/tools/confirm.ts): at
+# least 32 bytes, its own random value (not the one above). Make one with:
+#   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+# In production it is set with: npx cf workers secrets update CONFIRMATION_HMAC_KEY
+CONFIRMATION_HMAC_KEY=replace-with-a-different-long-random-value
+
 # Overrides the deployed URL in cloudflare.config.ts while you run locally.
 BETTER_AUTH_URL=http://localhost:8787
 

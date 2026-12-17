@@ -31,6 +31,9 @@ import { registerUpdateCompanyPlaybook } from "./tools/update-company-playbook";
 import { registerUpdateCompanySettings } from "./tools/update-company-settings";
 import { registerSkills } from "./skills/extension";
 import { registerWidgetResources } from "./widgets/resources";
+import { markUntrustedOutput } from "./tools/untrusted";
+import { limitReadTools } from "./tools/read-limit";
+import { auditToolCalls } from "./audit/audit";
 
 // Builds a brand-new MCP server. createMcpHandler calls this once per request,
 // so nothing from one request (or one user) can leak into the next. Business
@@ -41,6 +44,17 @@ export function createServer(): McpServer {
     name: "learn-mcp-step-16",
     version: "1.0.0",
   });
+
+  // Step 16: three wrappers around every tool, installed before any tool is
+  // registered so none can be missed. The first installed runs outermost:
+  //   1. auditToolCalls: one audit_log row per call (src/audit/audit.ts);
+  //   2. markUntrustedOutput: marks text people typed as data, and stops
+  //      the server here if a tool isn't classified (src/tools/untrusted.ts);
+  //   3. limitReadTools: the per-user read limit for read-only tools
+  //      (src/tools/read-limit.ts). Write tools check their own limit.
+  auditToolCalls(server);
+  markUntrustedOutput(server);
+  limitReadTools(server);
 
   // Sales data in Neon: fixed SQL, scoped to the caller's company.
   registerDescribeSchema(server);

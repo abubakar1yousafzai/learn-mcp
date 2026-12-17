@@ -70,6 +70,8 @@ describe("what the connector may do", () => {
       ),
     );
     expect(rows).toEqual([
+      // Step 16 (0018): the audit log is append-only: insert, never update or delete.
+      { table_name: "audit_log", privilege_type: "INSERT" },
       // update_company_playbook creates the row once, then replaces it (0012).
       { table_name: "company_playbook", privilege_type: "INSERT" },
       { table_name: "company_playbook", privilege_type: "UPDATE" },
@@ -122,6 +124,12 @@ describe("what the connector may not do", () => {
     await expect(tryAsConnector("update products set list_price = 0")).rejects.toThrow(denied);
     await expect(tryAsConnector("delete from orders")).rejects.toThrow(denied);
     await expect(tryAsConnector("truncate order_items")).rejects.toThrow(denied);
+  });
+
+  it("can't change, delete or empty the audit log (step 16)", async () => {
+    await expect(tryAsConnector("update audit_log set outcome = 'ok'")).rejects.toThrow(denied);
+    await expect(tryAsConnector("delete from audit_log")).rejects.toThrow(denied);
+    await expect(tryAsConnector("truncate audit_log")).rejects.toThrow(denied);
   });
 
   it("can't read the migration record or the staging tables it doesn't need", async () => {

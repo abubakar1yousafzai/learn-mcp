@@ -50,11 +50,17 @@ export default defineConfig({
       // Write-tool calls one user may make per minute, across every chat and
       // client (src/state/user-state.ts). The tests raise it (vitest.config.ts).
       WRITE_LIMIT_PER_MINUTE: bindings.text("20"),
+      // Step 16: read-tool calls and other /mcp requests (resources, skills,
+      // events, tasks) one user may make per minute. The tests raise it too.
+      READ_LIMIT_PER_MINUTE: bindings.text("60"),
 
       // Signs Better Auth's sessions and OAuth state. A secret: declared here
       // so it gets a type and a warning when missing, never given a value.
       // No database secret: the Worker reaches Neon through Hyperdrive.
       BETTER_AUTH_SECRET: bindings.secret(),
+      // Step 16: the HMAC key that seals confirmations (src/tools/confirm.ts).
+      // At least 32 bytes; its own key, so rotating it never signs anyone out.
+      CONFIRMATION_HMAC_KEY: bindings.secret(),
 
       // Better Auth's database: users, sessions, companies, members and OAuth
       // clients and tokens. Auth data only; business data is in Neon.

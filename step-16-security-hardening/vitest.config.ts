@@ -28,6 +28,9 @@ export default defineConfig({
           // .dev.vars, and run the same on any machine or in CI.
           BETTER_AUTH_SECRET: "test-only-secret-0123456789abcdef0123456789abcdef",
           BETTER_AUTH_URL: "http://localhost:8787",
+          // Made at random for each run by test/global-setup.ts, so no
+          // confirmation key is written in any file.
+          CONFIRMATION_HMAC_KEY: inject("testConfirmationKey"),
           // One made-up IdP the tests may register (never contacted).
           SSO_IDP_ORIGINS: "https://idp.example.com",
           // test-lexicon-v1 (src/ai/test-embedder.ts): fixed numbers, no
@@ -37,6 +40,8 @@ export default defineConfig({
           // purpose (every tool, both ways). The rate-limit tests fill the
           // window to this number themselves (test/write-limit.test.ts).
           WRITE_LIMIT_PER_MINUTE: "1000",
+          // The same for reads (step 16); test/rate-limits.test.ts fills it.
+          READ_LIMIT_PER_MINUTE: "1000",
           // The run's branch as the owner, for test code only (seeding, and
           // checking what the connector can't do). The Worker's own code
           // never reads it.

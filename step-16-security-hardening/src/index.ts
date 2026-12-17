@@ -1,7 +1,7 @@
 import { requireMcpAuth } from "@better-auth/mcp";
 import { bearerAuthChallengeResponse, getOAuthProtectedResourceMetadataUrl, OAuthError, OAuthErrorCode } from "@modelcontextprotocol/server";
 import { getAuth } from "./auth/auth";
-import { ALL_SCOPES, METHOD_SCOPES, scopesIn } from "./auth/scopes";
+import { ALL_SCOPES, METHOD_SCOPES, SCOPES, scopesIn } from "./auth/scopes";
 import { authPage } from "./auth/pages";
 import { errorForLog } from "./db/log-error";
 import { handler } from "./handler";
@@ -9,7 +9,8 @@ import { consumeDeadLetterBatch, consumeImportBatch, isDeadLetterQueue } from ".
 import { consumeEventBatch, consumeEventDeadLetters, isEventsQueue } from "./events/consume";
 import { publishEvents } from "./events/publish";
 import { sweepOutbox } from "./events/sweep";
-import { resolveTenant, toAuthInfo } from "./tenant/context";
+import { resolveTenant, type Tenant, toAuthInfo } from "./tenant/context";
+import { memberStateFor } from "./state/user-state-client";
 
 // The Durable Object class must be exported from the Worker's main module,
 // so Cloudflare can create its objects for the USER_STATE binding.
@@ -70,6 +71,38 @@ function insufficientScope(resource: string, method: string, scope: string): Res
 // request (resolveTenant: company from the token, membership and role from
 // the database, tier) and pass it to the MCP server as the request's
 // authInfo, where every tool, resource and prompt reads it with tenantOf(ctx).
+// Step 16: the per-user limit for every /mcp request that isn't a tool call
+// (tool calls count inside the tool: src/tools/read-limit.ts and
+// write-limit.ts). Subscribing to events and changing tasks count as writes;
+// everything else (tools/list, resources, skills, polls, tasks/get) as
+// reads. A refused request gets 429 with Retry-After, and nothing runs.
+async function methodLimited(method: string, tenant: Tenant, requestId: string): Promise<Response | null> {
+  const bucket = METHOD_SCOPES[method] === SCOPES.write ? "write" : "read";
+  const { stub, owner } = memberStateFor(tenant);
+  let check: Awaited<ReturnType<typeof stub.hitLimit>>;
+  try {
+    check = await stub.hitLimit(owner, bucket);
+  } catch (error) {
+    console.error(JSON.stringify({ event: "method_limit_unavailable", requestId, method, error: errorForLog(error) }));
+    // Writes fail closed, reads fail open (as in the tools).
+    if (bucket === "read") return null;
+    return Response.json(
+      { jsonrpc: "2.0", id: null, error: { code: -32002, message: "This can't be checked just now. Try again in a minute." } },
+      { status: 503, headers: { "retry-after": "30" } },
+    );
+  }
+  if (check.allowed) return null;
+  console.log(JSON.stringify({ event: "method_rate_limited", requestId, method, orgId: tenant.orgId, userId: tenant.userId, retryAfterSeconds: check.retry_after_seconds }));
+  return Response.json(
+    {
+      jsonrpc: "2.0",
+      id: null,
+      error: { code: -32003, message: `Too many requests: at most ${check.limit} per minute. Try again in ${check.retry_after_seconds} seconds.` },
+    },
+    { status: 429, headers: { "retry-after": String(check.retry_after_seconds) } },
+  );
+}
+
 function getProtectedMcp(): (request: Request) => Promise<Response> {
   protectedMcp ??= (() => {
     const resource = `${getAuth().options.baseURL}/mcp`;
@@ -119,6 +152,11 @@ function getProtectedMcp(): (request: Request) => Promise<Response> {
             { status: 403 },
           );
         }
+        if (method !== undefined && method !== "tools/call") {
+          const limited = await methodLimited(method, tenant, requestId);
+          if (limited) return limited;
+        }
+
         // requireMcpAuth has already read and verified the bearer token.
         const token = request.headers.get("authorization")?.replace(/^\w+\s+/, "") ?? "";
         const started = Date.now();

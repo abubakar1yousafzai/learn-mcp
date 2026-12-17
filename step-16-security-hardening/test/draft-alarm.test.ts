@@ -51,6 +51,9 @@ beforeEach(async () => {
   await callTool(user, "clear_draft", {});
   await inObject((s) => {
     s.kv.delete("writes");
+    // Step 16: the read limit keeps the times of recent reads too
+    // (view_draft and other read tools), which keep the object alive.
+    s.kv.delete("reads");
     return s.deleteAlarm();
   });
 });

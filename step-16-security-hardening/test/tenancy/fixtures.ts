@@ -6,6 +6,7 @@ import { TEST_MODEL, testEmbed } from "../../src/ai/test-embedder";
 import { toPgVector } from "../../src/ai/vectors";
 import { getAuth } from "../../src/auth/auth";
 import { MCP_URL, signInAndGetToken, signUpAndGetToken, type TestUser } from "../auth-helpers";
+import { needsConfirmation } from "../mcp-call";
 import { withEnterpriseOwnerDb, withOwnerDb } from "../owner-db";
 
 // The cross-tenant suite (book lesson 19.12; AGENTS.md "Proof"). Two
@@ -190,10 +191,15 @@ export async function rpc(token: string, method: string, params: Record<string, 
   return { status: response.status, message: data ? JSON.parse(data) : null };
 }
 
+// Confirms like a user who says yes (needsConfirmation, test/mcp-call.ts).
 export async function tool(user: TestUser, name: string, args: Record<string, unknown>): Promise<any> { // any: raw tool result
-  const { status, message } = await rpc(user.token, "tools/call", { name, arguments: args }, name);
-  expect(status, `${name} answered ${status}: ${JSON.stringify(message)}`).toBe(200);
-  return message.result;
+  const once = async (callArgs: Record<string, unknown>) => {
+    const { status, message } = await rpc(user.token, "tools/call", { name, arguments: callArgs }, name);
+    expect(status, `${name} answered ${status}: ${JSON.stringify(message)}`).toBe(200);
+    return message.result;
+  };
+  const first = await once(args);
+  return needsConfirmation(first) ? once({ ...args, confirmation_token: first.structuredContent.confirmation_token }) : first;
 }
 
 // Order counts in each company's own database, as the owner (bypasses

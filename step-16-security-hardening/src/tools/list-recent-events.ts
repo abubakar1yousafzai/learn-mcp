@@ -25,12 +25,19 @@ import { storageError, toolError } from "./errors";
 const inputSchema = z.object({
   name: eventNameSchema.optional().describe("Only this event. Leave it out for both order.created and sales.threshold_reached."),
   after_cursor: z
-    .string()
-    .min(1)
-    .max(200)
+    .string({ error: "after_cursor must be the cursor text from an earlier list_recent_events answer." })
+    // Step 16: a cursor is base64url and short; anything else isn't one.
+    .min(1, { error: "after_cursor must be the cursor text from an earlier list_recent_events answer." })
+    .max(64, { error: "after_cursor is too long to be a cursor from list_recent_events." })
+    .regex(/^[A-Za-z0-9_-]+$/, { error: "after_cursor must be the cursor text from an earlier list_recent_events answer, unchanged." })
     .optional()
     .describe("The cursor from an earlier list_recent_events answer: return only the events after it. Leave it out for the newest events."),
-  limit: z.number().int().min(1).max(EVENT_LIMITS.maxEvents).default(20).describe(`How many events, 1 to ${EVENT_LIMITS.maxEvents} (default 20).`),
+  limit: z
+    .number({ error: `limit must be a whole number from 1 to ${EVENT_LIMITS.maxEvents}.` })
+    .int({ error: `limit must be a whole number from 1 to ${EVENT_LIMITS.maxEvents}.` })
+    .min(1, { error: "limit must be at least 1." })
+    .max(EVENT_LIMITS.maxEvents, { error: `limit can be at most ${EVENT_LIMITS.maxEvents}.` })
+    .default(20).describe(`How many events, 1 to ${EVENT_LIMITS.maxEvents} (default 20).`),
 });
 
 const eventSchema = z.object({

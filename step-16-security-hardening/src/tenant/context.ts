@@ -108,6 +108,14 @@ export function toAuthInfo(token: string, claims: Claims, resource: string, tena
 //   async (args, ctx) => { const { orgId, role } = tenantOf(ctx); ... }
 // It can only be missing if /mcp were reached without src/index.ts checking
 // the token, which is a bug, so it throws rather than guessing.
+// The OAuth client the verified token was issued to (its azp), for code that
+// binds something to the app as well as the user (src/tools/confirm.ts).
+// Empty if the token named none. Read here so that only the tenant module
+// touches authInfo (ARCHITECTURE rules in test/architecture.test.ts).
+export function clientIdOf(ctx: ServerContext): string {
+  return ctx.http?.authInfo?.clientId ?? "";
+}
+
 export function tenantOf(ctx: ServerContext): Tenant {
   const parsed = tenantSchema.safeParse(ctx.http?.authInfo?.extra?.tenant);
   if (!parsed.success) {

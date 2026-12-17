@@ -159,12 +159,15 @@ function Editor({ tool, form }: { tool: ToolApp; form: OrderForm }) {
     setStatus({ kind: "created", order: parsed.data });
 
     // Tell the model, silently, so the conversation knows about the order.
+    // Step 16: numbers and ids only. Customer and product names are company
+    // data that someone typed; they stay out of what the widget says to the
+    // model, so a name can't slip an instruction in. The model can read them
+    // with list_orders, where the server marks them as data.
     const order = parsed.data;
     const note =
-      `The user created order ${order.order_no} (order ${order.order_id}) in the order form for ${order.customer}, ` +
-      `dated ${order.order_date}, total ${formatMoney(order.total)}: ` +
-      order.lines.map((line) => `${line.quantity} x ${line.product}`).join(", ") +
-      ". It is already saved; don't create it again.";
+      `The user created order ${order.order_no} (order ${order.order_id}) in the order form, ` +
+      `dated ${order.order_date}, total ${formatMoney(order.total)}, with ${order.lines.length} line(s). ` +
+      "It is already saved; don't create it again.";
     if (app.getHostCapabilities()?.updateModelContext) {
       await app.updateModelContext({ content: [{ type: "text", text: note }] }).catch(() => undefined);
     }
@@ -174,10 +177,14 @@ function Editor({ tool, form }: { tool: ToolApp; form: OrderForm }) {
   const sendToChat = async () => {
     const app = tool.app;
     if (!app || issue || !customer) return;
+    // Step 16: this message is sent as the USER, so it carries ids and
+    // numbers only. A customer or product name is company data that someone
+    // typed; put in the user's own words, an instruction hidden in a name
+    // would read as the user asking for it.
     const text =
-      `Please create this order with create_order: customer ${customer.name} (customer_id ${customer.id}), ` +
-      chosenLines.map((line) => `${line.quantity} x ${products.get(line.productId)?.name} (product_id ${line.productId})`).join(", ") +
-      (orderDate ? `, dated ${orderDate}` : "") +
+      `Please create this order with create_order: customer_id ${customer.id}, items ` +
+      chosenLines.map((line) => `product_id ${line.productId} x ${line.quantity}`).join(", ") +
+      (orderDate ? `, order_date ${orderDate}` : "") +
       ".";
     await app.sendMessage({ role: "user", content: [{ type: "text", text }] });
     setStatus({ kind: "sent" });

@@ -6,6 +6,7 @@ import { PLAYBOOK_LIMITS, type PlaybookWrite, playbookSchema, writePlaybook } fr
 import { tenantOf } from "../tenant/context";
 import { forbidden, storageError } from "./errors";
 import { checkWriteLimit } from "./write-limit";
+import { confirm, confirmationTokenField } from "./confirm";
 
 // Saves the company's sales playbook, which the server serves to that
 // company's users as the company-playbook skill (src/skills/).
@@ -70,6 +71,7 @@ const inputSchema = z.object({
       `What someone does before a monthly review counts as done, in order: 1 to ${PLAYBOOK_LIMITS.signOffSteps} steps, ` +
         `each one line of at most ${PLAYBOOK_LIMITS.stepChars} characters.`,
     ),
+  confirmation_token: confirmationTokenField,
 });
 
 const outputSchema = z.object({
@@ -88,7 +90,8 @@ export function registerUpdateCompanyPlaybook(server: McpServer): void {
         "products, and the sign-off steps for a monthly review. Send the whole playbook: it replaces the saved one. " +
         "The company's users then get it as the company-playbook skill, and their apps may ask them to approve the " +
         "changed skill. Only company admins may use this; for anyone else it returns a permission error, so do not " +
-        "retry it. Show the user the new playbook and confirm before calling, because the old one is replaced.",
+        "retry it. The old playbook is replaced, so the user must confirm: their app asks them to type REPLACE, or, if " +
+        "it can't, the first call returns a summary and a confirmation_token to send back after they say yes.",
       inputSchema,
       outputSchema,
       // The token must carry stockroom:admin (src/auth/scopes.ts), else 403.
@@ -97,7 +100,7 @@ export function registerUpdateCompanyPlaybook(server: McpServer): void {
       // the same playbook twice leaves the same result, so idempotent.
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
-    async (change, ctx) => {
+    async ({ confirmation_token, ...change }, ctx) => {
       // At most 20 writes per user per minute (src/tools/write-limit.ts).
       const limited = await checkWriteLimit(ctx, "update_company_playbook");
       if (limited) return limited;
@@ -105,6 +108,26 @@ export function registerUpdateCompanyPlaybook(server: McpServer): void {
       // The role was read from the member table for this request, so a
       // demoted admin is refused on their very next call.
       if (tenantOf(ctx).role !== "admin") return forbidden("change the company playbook");
+
+      // The user types REPLACE to confirm (src/tools/confirm.ts). The summary
+      // shows the whole new playbook, since it replaces the saved one.
+      const terms = change.product_terms.map((entry) => `${entry.product}: ${entry.terms}`);
+      const outcome = await confirm(
+        ctx,
+        {
+          tool: "update_company_playbook",
+          args: change,
+          summary:
+            `Replace this company's sales playbook with: a monthly revenue target of ${dollars(change.monthly_revenue_target)}; ` +
+            `${terms.length} product term(s)${terms.length ? ` (${terms.join("; ")})` : ""}; ` +
+            `${change.sign_off_steps.length} sign-off step(s) (${change.sign_off_steps.join("; ")}). ` +
+            "The saved playbook is replaced, and every user of the company gets the new one as the company-playbook skill.",
+          phrase: "REPLACE",
+          phraseLabel: "the word",
+        },
+        confirmation_token,
+      );
+      if (!outcome.confirmed) return outcome.result;
 
       let written: PlaybookWrite;
       try {

@@ -296,6 +296,34 @@ describe("re-checking right before publishing", () => {
   });
 });
 
+// Step 16: the starter is removed while the run reads the orders. The first
+// page fails once (as a dropped connection would), and its retry waits 10
+// seconds: the removal happens in that gap. save-report reads D1 again right
+// before writing, so the report is refused and its totals are never saved.
+describe("re-checking right before saving", () => {
+  it("does not save the report when the starter is removed while the orders are read", async () => {
+    const leaving = await addMember("Rania Removed-Mid-Run", owner);
+    const params = paramsFor(leaving);
+    const id = workflowInstanceId(params.tenant.orgId, params.reportId);
+    await using instance = await introspectWorkflowInstance(workflow(), id);
+    await instance.modify((m) => m.mockStepError({ name: "read-orders-page-1" }, new Error("Connection terminated"), 1));
+    const run = await workflow().create({ id, params });
+
+    // open-report has run (the row exists, still running): the starter was a member then.
+    for (let i = 0; i < 40 && (await reportRows(owner.orgId, params.reportId)).length === 0; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    expect((await reportRows(owner.orgId, params.reportId))[0]?.status).toBe("running");
+    await removeFromCompany(leaving);
+
+    const outcome = (await untilStatus(run, "complete")).output as ReportOutcome;
+    expect(outcome).toMatchObject({ status: "refused" });
+    const [row] = await reportRows(owner.orgId, params.reportId);
+    expect(row).toMatchObject({ status: "refused", totals: null, summary: null, published: false });
+    expect(row!.reason).toMatch(/no longer a member of the company\. Nothing was saved/);
+  });
+});
+
 describe("each database step run twice changes nothing more", () => {
   it("open-report, a page, save-report and publish-report", async () => {
     const params = paramsFor(starter);

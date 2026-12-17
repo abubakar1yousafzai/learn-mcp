@@ -60,7 +60,8 @@ describe("building a draft", () => {
   it("starts empty", async () => {
     const result = await call("view_draft");
     expect(result.structuredContent).toEqual({ draft: null });
-    expect(result.content[0].text).toBe("The draft order is empty.");
+    // After the step 16 note that marks company data (src/tools/untrusted.ts).
+    expect(result.content[0].text).toMatch(/\n\nThe draft order is empty\.$/);
   });
 
   it("adds products, sums a product added twice, sets the customer, and shows the same draft later", async () => {

@@ -11,7 +11,21 @@ const META = {
   "io.modelcontextprotocol/clientCapabilities": {},
 };
 
+// Step 16: a tool that needs the user's confirmation answers its first call
+// with a confirmation_token (this client declares no elicitation). callTool
+// plays a user who says yes: it sends the token back once, with the same
+// arguments. test/confirmations.test.ts checks each round on its own.
+export function needsConfirmation(result: any): result is { structuredContent: { confirmation_token: string } } { // any: raw tool result
+  return result?.isError === true && result.structuredContent?.confirmation_required === true;
+}
+
 export async function callTool(user: TestUser, name: string, args: Record<string, unknown>): Promise<any> { // any: raw tool result from the wire
+  const first = await callOnce(user, name, args);
+  if (!needsConfirmation(first)) return first;
+  return callOnce(user, name, { ...args, confirmation_token: first.structuredContent.confirmation_token });
+}
+
+async function callOnce(user: TestUser, name: string, args: Record<string, unknown>): Promise<any> { // any: raw tool result from the wire
   const response = await exports.default.fetch(MCP_URL, {
     method: "POST",
     headers: {

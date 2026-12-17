@@ -158,14 +158,25 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
       return { totals, summary: summarize(totals) };
     });
 
-    // 5. Save it. Why it is idempotent: the update only changes a report that
-    // is still running, so a second run finds it already awaiting approval
-    // and writes nothing.
+    // 5. Save it, if the starter may still have it. Step 16, authority at run
+    // time: reading the pages can take a while (and retries can stretch it),
+    // so the starter's membership is read from D1 again inside this step,
+    // right before the write, not trusted from check-starter at the start.
+    // Why it is idempotent: the check only reads, and each write only
+    // changes a report that is still running, so a second run finds it
+    // already awaiting approval (or refused) and writes nothing.
+    const leftReason = "Stopped: the person who started this report is no longer a member of the company. Nothing was saved.";
     const saved = await step.do("save-report", DB_STEP, async () => {
+      if (!(await resolveEnvelope(p.tenant))) {
+        await stopReport(database, p, "refused", leftReason);
+        log("report_refused", { ...ids, reason: "not_a_member", stage: "save" });
+        return "refused_starter_left";
+      }
       const status = await saveReport(database, p, report.totals, report.summary);
       log("report_saved", { ...ids, status, lines: lines.length, orders: report.totals.orders });
       return status;
     });
+    if (saved === "refused_starter_left") return { status: "refused", reportId: p.reportId, reason: leftReason };
     if (saved !== "awaiting_approval") {
       // The report was no longer running (stopped by something else first).
       // Nothing to undo: say what it is instead.

@@ -2,10 +2,11 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { requireScopes } from "@modelcontextprotocol/server";
 import { SCOPES } from "../auth/scopes";
 import { z } from "zod";
-import { type SettingsWrite, settingsSchema, SettingsIncomplete, writeSettings } from "../settings/settings";
+import { readSettings, type Settings, type SettingsWrite, settingsSchema, SettingsIncomplete, writeSettings } from "../settings/settings";
 import { tenantOf } from "../tenant/context";
 import { forbidden, storageError, toolError } from "./errors";
 import { checkWriteLimit } from "./write-limit";
+import { confirm, confirmationTokenField } from "./confirm";
 
 // The currencies the runtime knows (ISO 4217), so a typo like "USX" is
 // refused with a clear message instead of saved.
@@ -45,14 +46,31 @@ const inputSchema = z
         "Monthly sales at or above which the company's sales.threshold_reached event is sent, once per month, in the " +
           "company's currency. null turns it off.",
       ),
+    confirmation_token: confirmationTokenField,
   })
-  .refine((change) => Object.values(change).some((value) => value !== undefined), {
+  .refine(({ confirmation_token: _token, ...change }) => Object.values(change).some((value) => value !== undefined), {
     error: "Give at least one of currency, fiscal_year_start_month, sales_threshold or monthly_sales_target.",
   });
 
 const outputSchema = z.object({
   settings: settingsSchema.describe("The company's settings after the change."),
 });
+
+// "Change this company's settings: currency USD -> PKR; ..." One line per
+// field that is sent, with its saved value first (or "not set").
+function settingsSummary(current: Settings | null, change: Omit<z.infer<typeof inputSchema>, "confirmation_token">): string {
+  const show = (value: unknown) => (value === null ? "no target" : value === undefined ? "not set" : String(value));
+  const labels: [keyof typeof change, string][] = [
+    ["currency", "currency"],
+    ["fiscal_year_start_month", "fiscal year start month"],
+    ["sales_threshold", "large-sale threshold"],
+    ["monthly_sales_target", "monthly sales target"],
+  ];
+  const lines = labels
+    .filter(([field]) => change[field] !== undefined)
+    .map(([field, label]) => `${label}: ${show(current?.[field])} -> ${show(change[field])}`);
+  return `Change this company's settings (${lines.join("; ")}). The old values are replaced for everyone in the company.`;
+}
 
 export function registerUpdateCompanySettings(server: McpServer): void {
   server.registerTool(
@@ -65,7 +83,8 @@ export function registerUpdateCompanySettings(server: McpServer): void {
         "fields that change; the first time a company saves settings, send currency, fiscal_year_start_month and " +
         "sales_threshold. " +
         "Only company admins may use this; for anyone else it returns a permission error, so do not retry it. " +
-        "Confirm the new values with the user before calling, because the old values are replaced.",
+        "The old values are replaced, so the user must confirm: their app asks them to type UPDATE, or, if it can't, " +
+        "the first call returns a summary and a confirmation_token to send back after they say yes.",
       inputSchema,
       outputSchema,
       // The token must carry stockroom:admin (src/auth/scopes.ts), else 403.
@@ -74,7 +93,7 @@ export function registerUpdateCompanySettings(server: McpServer): void {
       // same values twice leaves the same result, so idempotent.
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
-    async (change, ctx) => {
+    async ({ confirmation_token, ...change }, ctx) => {
       // At most 20 writes per user per minute (src/tools/write-limit.ts).
       const limited = await checkWriteLimit(ctx, "update_company_settings");
       if (limited) return limited;
@@ -82,6 +101,35 @@ export function registerUpdateCompanySettings(server: McpServer): void {
       // The role was read from the member table for this request, so a
       // demoted admin is refused on their very next call.
       if (tenantOf(ctx).role !== "admin") return forbidden("change company settings");
+
+      // The current values, so the confirmation shows old and new side by side.
+      let current: Settings | null;
+      try {
+        current = (await readSettings(ctx)).settings;
+      } catch (error) {
+        return storageError("update_company_settings", error, "Try the same call once more.");
+      }
+      // A first save without all three fields would fail: say so before
+      // asking the user to confirm it.
+      if (!current && (change.currency === undefined || change.fiscal_year_start_month === undefined || change.sales_threshold === undefined)) {
+        return toolError(
+          "This company has no settings yet, so the first save needs all three: currency, fiscal_year_start_month and sales_threshold.",
+        );
+      }
+
+      // The user types UPDATE to confirm (src/tools/confirm.ts).
+      const outcome = await confirm(
+        ctx,
+        {
+          tool: "update_company_settings",
+          args: change,
+          summary: settingsSummary(current, change),
+          phrase: "UPDATE",
+          phraseLabel: "the word",
+        },
+        confirmation_token,
+      );
+      if (!outcome.confirmed) return outcome.result;
 
       let written: SettingsWrite;
       try {

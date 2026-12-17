@@ -111,7 +111,13 @@ describe("list_orders", () => {
     expect(moved.isError).toBe(true);
     expect(moved.content[0].text).toContain("different filters");
 
-    const forged = await listOrders(seeded, { cursor: "not-a-real-cursor" });
+    // Step 16: not even the shape of a cursor: refused by the input schema.
+    const malformed = await listOrders(seeded, { cursor: "not-a-real-cursor" });
+    expect(malformed.isError).toBe(true);
+    expect(malformed.content[0].text).toContain("cursor must be the next_cursor text");
+
+    // The right shape, but not signed by this tool: refused by the signature.
+    const forged = await listOrders(seeded, { cursor: "bm90LWEtY3Vyc29y.c2lnbmF0dXJl" });
     expect(forged.isError).toBe(true);
     expect(forged.content[0].text).toContain("not one this tool made");
   });

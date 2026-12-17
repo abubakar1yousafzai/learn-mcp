@@ -7,6 +7,7 @@ import { errorForLog } from "../db/log-error";
 import { tenantOf } from "../tenant/context";
 import { forbidden, toolError } from "./errors";
 import { checkWriteLimit } from "./write-limit";
+import { confirm, confirmationTokenField } from "./confirm";
 
 // Invites someone into the caller's company. Better Auth's own
 // /organization/invite-member endpoint wants a signed-in browser session, not
@@ -31,6 +32,7 @@ const inputSchema = z.object({
     .enum(["member", "admin"], { error: 'role must be "member" or "admin".' })
     .default("member")
     .describe('Their role once they join: "member" (default) or "admin". Only make someone admin if the user says so.'),
+  confirmation_token: confirmationTokenField,
 });
 
 const outputSchema = z.object({
@@ -52,7 +54,9 @@ export function registerInviteMember(server: McpServer): void {
         "Invite a person into the signed-in user's company by email, as a member (default) or admin. Returns a link " +
         "to give them; no email is sent, so tell the user to send the link themselves. The person accepts by opening " +
         "the link and signing in with that email address, which must be verified. Only company admins may use this; " +
-        "for anyone else it returns a permission error, so do not retry it.",
+        "for anyone else it returns a permission error, so do not retry it. Inviting an admin needs the user's " +
+        "confirmation: their app asks them to type the email, or, if it can't, the first call returns a summary and a " +
+        "confirmation_token to send back after they say yes.",
       inputSchema,
       outputSchema,
       // The token must carry stockroom:admin (src/auth/scopes.ts), else 403.
@@ -61,7 +65,7 @@ export function registerInviteMember(server: McpServer): void {
       // the same email returns the same invitation.
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    async ({ email: rawEmail, role }, ctx) => {
+    async ({ email: rawEmail, role, confirmation_token }, ctx) => {
       // At most 20 writes per user per minute (src/tools/write-limit.ts).
       const limited = await checkWriteLimit(ctx, "invite_member");
       if (limited) return limited;
@@ -72,10 +76,11 @@ export function registerInviteMember(server: McpServer): void {
       // Better Auth compares invitation emails in lower case.
       const email = rawEmail.toLowerCase();
       const auth = getAuth();
-      let invitation: InvitationRow;
+      let invitation: InvitationRow | undefined;
       let alreadyInvited = false;
+      let db: Awaited<typeof auth.$context>["adapter"];
       try {
-        const db = (await auth.$context).adapter;
+        db = (await auth.$context).adapter;
 
         const existingUser = await db.findOne<{ id: string }>({ model: "user", where: [{ field: "email", value: email }] });
         if (existingUser) {
@@ -107,7 +112,33 @@ export function registerInviteMember(server: McpServer): void {
           }
           invitation = live;
           alreadyInvited = true;
-        } else {
+        }
+      } catch (error) {
+        console.error(JSON.stringify({ event: "tool_storage_error", tool: "invite_member", error: errorForLog(error) }));
+        return toolError("The invitation could not be saved just now. Try once more; if it fails again, tell the user.");
+      }
+
+      if (!invitation) {
+        // A new admin gets every admin power once they accept, so the user
+        // confirms by typing the email (src/tools/confirm.ts). A member
+        // invitation adds no power over others and needs no confirmation.
+        if (role === "admin") {
+          const outcome = await confirm(
+            ctx,
+            {
+              tool: "invite_member",
+              args: { email, role },
+              summary:
+                `Invite ${email} as an ADMIN of this company. Once they accept, they can see all of its data, change ` +
+                "its settings and playbook, import orders, and invite or remove people.",
+              phrase: email,
+              phraseLabel: "the email address",
+            },
+            confirmation_token,
+          );
+          if (!outcome.confirmed) return outcome.result;
+        }
+        try {
           invitation = await db.create<Record<string, unknown>, InvitationRow>({
             model: "invitation",
             data: {
@@ -120,10 +151,10 @@ export function registerInviteMember(server: McpServer): void {
               inviterId: userId,
             },
           });
+        } catch (error) {
+          console.error(JSON.stringify({ event: "tool_storage_error", tool: "invite_member", error: errorForLog(error) }));
+          return toolError("The invitation could not be saved just now. Try once more; if it fails again, tell the user.");
         }
-      } catch (error) {
-        console.error(JSON.stringify({ event: "tool_storage_error", tool: "invite_member", error: errorForLog(error) }));
-        return toolError("The invitation could not be saved just now. Try once more; if it fails again, tell the user.");
       }
 
       const invitationUrl = `${auth.options.baseURL}/accept-invitation?id=${encodeURIComponent(invitation.id)}`;

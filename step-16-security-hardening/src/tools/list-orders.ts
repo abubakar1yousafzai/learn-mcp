@@ -35,8 +35,11 @@ const inputSchema = z.object({
   limit: count("limit", 1, 50, 20).describe("Orders per page, 1 to 50. Default 20."),
   cursor: z
     .string({ error: "cursor must be the next_cursor text from the previous page, unchanged." })
-    .min(1)
+    .min(1, { error: "cursor must be the next_cursor text from the previous page, unchanged." })
     .max(500, { error: "cursor must be the next_cursor text from the previous page, unchanged." })
+    // Step 16: the shape every cursor this tool makes has (base64url, a dot,
+    // base64url), checked before the signature is.
+    .regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/, { error: "cursor must be the next_cursor text from the previous page, unchanged." })
     .optional()
     .describe("For the next page: next_cursor from the previous page, with the same filters. Leave it out for the first page."),
 });

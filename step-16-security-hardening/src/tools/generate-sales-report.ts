@@ -40,9 +40,9 @@ import { beginSalesReport, reportInputSchema, startedResult } from "./start-sale
 
 const inputSchema = reportInputSchema.extend({
   months: z
-    .number()
-    .int()
-    .min(1)
+    .number({ error: `months must be a whole number from 1 to ${MAX_REPORT_MONTHS}.` })
+    .int({ error: `months must be a whole number from 1 to ${MAX_REPORT_MONTHS}.` })
+    .min(1, { error: "months must be at least 1." })
     .max(MAX_REPORT_MONTHS, { error: `months must be ${MAX_REPORT_MONTHS} or fewer.` })
     .optional()
     .describe(

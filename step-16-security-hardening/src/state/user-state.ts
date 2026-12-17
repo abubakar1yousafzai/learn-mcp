@@ -51,6 +51,7 @@ export type WriteCheck = { allowed: true } | { allowed: false; retry_after_secon
 const OWNER_KEY = "owner";
 const DRAFT_KEY = "draft";
 const WRITES_KEY = "writes";
+const READS_KEY = "reads";
 // Step 15: sub:<subscription id> holds a webhook subscription, and
 // delivered:<subscription id>:<event id> says that event reached it.
 const SUB_PREFIX = "sub:";
@@ -103,14 +104,24 @@ export const WRITE_WINDOW_MS = 60_000;
 // (step 11, prompt 6), so abandoned drafts don't sit in storage forever.
 export const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_WRITE_LIMIT = 20;
+// Step 16: reads were unlimited, and some cost real money or database time
+// (find_products and search_sales_policy call Workers AI; the reports read
+// many rows). 60 per user per minute is far above what a person in a chat
+// needs, and stops a looping assistant from running up the bill.
+const DEFAULT_READ_LIMIT = 60;
+
+// The two limits: write tools and write methods count as "write", read
+// tools and every other /mcp method as "read".
+export type LimitBucket = "write" | "read";
+const BUCKET_KEYS: Record<LimitBucket, string> = { write: WRITES_KEY, read: READS_KEY };
 
 // The limit from the Worker's vars. Anything that isn't a whole number from 1
 // up falls back to 20, so a typo can't switch the limit off. The tests set a
 // high one (vitest.config.ts), because they make many writes per minute on
 // purpose; the rate-limit tests fill the window themselves.
-function writeLimit(env: Env): number {
-  const n = Number(env.WRITE_LIMIT_PER_MINUTE);
-  return Number.isInteger(n) && n >= 1 ? n : DEFAULT_WRITE_LIMIT;
+function limitOf(env: Env, bucket: LimitBucket): number {
+  const n = Number(bucket === "write" ? env.WRITE_LIMIT_PER_MINUTE : env.READ_LIMIT_PER_MINUTE);
+  return Number.isInteger(n) && n >= 1 ? n : bucket === "write" ? DEFAULT_WRITE_LIMIT : DEFAULT_READ_LIMIT;
 }
 
 export class UserState extends DurableObject<Env> {
@@ -145,11 +156,17 @@ export class UserState extends DurableObject<Env> {
   // can't both take the last place. A refused call is not counted, so
   // waiting the time it gives is always enough.
   async hitWrite(caller: StateOwner): Promise<WriteCheck> {
+    return this.hitLimit(caller, "write");
+  }
+
+  // The same sliding window for either limit (step 16 added "read").
+  async hitLimit(caller: StateOwner, bucket: LimitBucket): Promise<WriteCheck> {
     this.claim(caller);
     const kv = this.ctx.storage.kv;
     const now = Date.now();
-    const limit = writeLimit(this.env);
-    const recent = (kv.get<number[]>(WRITES_KEY) ?? []).filter((at) => at > now - WRITE_WINDOW_MS);
+    const limit = limitOf(this.env, bucket);
+    const key = BUCKET_KEYS[bucket];
+    const recent = (kv.get<number[]>(key) ?? []).filter((at) => at > now - WRITE_WINDOW_MS);
     if (recent.length >= limit) {
       // Places free up as the oldest writes leave the window. The one that
       // frees a place is the (length - limit + 1)th oldest.
@@ -157,7 +174,7 @@ export class UserState extends DurableObject<Env> {
       const frees = sorted[recent.length - limit]!;
       return { allowed: false, retry_after_seconds: Math.max(1, Math.ceil((frees + WRITE_WINDOW_MS - now) / 1000)), limit };
     }
-    kv.put(WRITES_KEY, [...recent, now]);
+    kv.put(key, [...recent, now]);
     // Make sure an alarm will tidy up once this write leaves the window, so
     // an object that only ever counted writes doesn't keep them forever. An
     // alarm already set (a draft's, 24 hours out) is later and does it too.
@@ -435,8 +452,10 @@ export class UserState extends DurableObject<Env> {
       }
     }
 
-    const writes = (kv.get<number[]>(WRITES_KEY) ?? []).filter((at) => at > now - WRITE_WINDOW_MS);
-    if (writes.length > 0) due.push(Math.max(...writes) + WRITE_WINDOW_MS);
+    for (const key of [WRITES_KEY, READS_KEY]) {
+      const calls = (kv.get<number[]>(key) ?? []).filter((at) => at > now - WRITE_WINDOW_MS);
+      if (calls.length > 0) due.push(Math.max(...calls) + WRITE_WINDOW_MS);
+    }
 
     // Step 15: subscriptions nobody refreshed end at their expiry, and
     // delivery notes go after a week.

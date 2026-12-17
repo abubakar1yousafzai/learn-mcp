@@ -6,6 +6,34 @@ import { APIError, createAuthMiddleware } from "better-auth/api";
 import { jwt, organization } from "better-auth/plugins";
 import { fetchClientMetadataResource } from "./cimd-fetch";
 import { ALL_SCOPES } from "./scopes";
+import { isPlainLine, NAME_MAX_CHARS } from "../schemas/plain-text";
+
+// Step 16: display names and company names are typed by anyone who signs up,
+// and later reach the model (list_company_members, list_my_companies) and
+// other people's screens. So each is one line of plain text, 1 to
+// NAME_MAX_CHARS characters: no line breaks that could fake a new block of
+// text, no invisible characters that could hide some of it from a person
+// while the model reads it. The text itself may still say anything: the
+// tools mark it as data (src/tools/untrusted.ts).
+const NAME_PATHS: Record<string, (body: Record<string, unknown>) => unknown> = {
+  "/sign-up/email": (body) => body.name,
+  "/update-user": (body) => body.name,
+  "/organization/create": (body) => body.name,
+  "/organization/update": (body) => (body.data as Record<string, unknown> | undefined)?.name,
+};
+
+export function nameProblem(value: unknown): string | null {
+  if (value === undefined) return null;
+  if (typeof value !== "string" || value.trim() === "" || value.length > NAME_MAX_CHARS || !isPlainLine(value)) {
+    return `A name must be 1 to ${NAME_MAX_CHARS} characters on one line, with no line breaks, tabs or invisible characters.`;
+  }
+  return null;
+}
+
+// A name from a company's identity provider (SSO) isn't refused, so staff
+// can always sign in: it is cleaned to one plain line instead.
+const cleanName = (name: string) =>
+  name.replace(/[\p{Cc}\p{Cf}]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, NAME_MAX_CHARS) || "Staff member";
 
 // What createAuth needs from the outside world. Passed in (rather than read
 // from cloudflare:workers here) so Better Auth's CLI can load this file in
@@ -162,6 +190,32 @@ export function createAuth(config: AuthConfig) {
     // service is needed for this step, so no email verification yet.
     emailAndPassword: { enabled: true },
 
+    // Step 16 (SECURITY.md, R3): limit the public auth endpoints per client
+    // IP. Better Auth switches its limiter on only when NODE_ENV is
+    // "production", which a Worker doesn't set, and by default counts in
+    // memory, which on Workers is per instance. So: on, counted in D1
+    // (migrations/0003_rate_limit.sql), keyed by Cloudflare's
+    // cf-connecting-ip header, which Cloudflare sets itself and a client
+    // can't choose. Its built-in rules then apply: sign-in and sign-up 3 per
+    // 10 seconds per IP, everything else 100 per 10 seconds; registering an
+    // OAuth client (DCR, which writes a D1 row) 5 per minute.
+    //
+    // A request with no cf-connecting-ip (local `cf dev`, the tests) is not
+    // limited, rather than all such requests sharing one bucket: on
+    // Cloudflare the header is always there.
+    rateLimit: {
+      enabled: true,
+      storage: "database",
+      customRules: {
+        "/**": (request: Request, current: { window: number; max: number }) => {
+          if (!request.headers.get("cf-connecting-ip")) return false;
+          if (new URL(request.url).pathname.endsWith("/oauth2/register")) return { window: 60, max: 5 };
+          return current;
+        },
+      },
+    },
+    advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
+
     // The jwt() plugin's own /token endpoint hands out a JWT for a browser
     // session. We switch it off: access tokens for /mcp come only from the
     // OAuth flow (/oauth2/token), never from a session cookie.
@@ -177,6 +231,12 @@ export function createAuth(config: AuthConfig) {
       // the caller is an admin of that company (403 otherwise). Without this
       // rule any signed-in user could register an IdP owned by nobody.
       before: createAuthMiddleware(async (ctx) => {
+        const nameOf = NAME_PATHS[ctx.path];
+        if (nameOf) {
+          const problem = nameProblem(nameOf((ctx.body ?? {}) as Record<string, unknown>));
+          if (problem) throw new APIError("BAD_REQUEST", { message: problem });
+          return;
+        }
         if (ctx.path !== "/sso/register" && ctx.path !== "/sso/update-provider") return;
         const body = (ctx.body ?? {}) as Record<string, unknown>;
         if (ctx.path === "/sso/register" && (typeof body.organizationId !== "string" || body.organizationId === "")) {
@@ -205,7 +265,10 @@ export function createAuth(config: AuthConfig) {
           // A first SSO sign-in creates the user: only for an email on the
           // IdP company's verified domain (see assertSsoEmailInDomain).
           before: async (user, ctx) => {
-            if (isSsoSignIn(ctx?.path)) await assertSsoEmailInDomain(ctx, user.email);
+            if (isSsoSignIn(ctx?.path)) {
+              await assertSsoEmailInDomain(ctx, user.email);
+              return { data: { ...user, name: cleanName(user.name ?? "") } };
+            }
           },
           // Every user belongs to a company. On first sign-up we create a
           // personal one and make them its admin (creatorRole below). Staff
