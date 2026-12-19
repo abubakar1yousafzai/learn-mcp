@@ -126,7 +126,7 @@ describe("architecture", () => {
   // the SDK's requireScopes, so a new tool can't ship without one.
   it("every tool declares its scope with requireScopes", () => {
     const tools = Object.entries(sources).filter(([path, text]) => path.startsWith("../src/tools/") && /register(App)?Tool\(/.test(text));
-    expect(tools.length).toBe(28);
+    expect(tools.length).toBe(27);
     for (const [path, text] of tools) {
       expect(text, path).toMatch(/scopeChallenge: requireScopes\(SCOPES\.(read|write|admin)\)/);
     }
