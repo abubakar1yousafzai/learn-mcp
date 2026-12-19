@@ -1,5 +1,8 @@
 # Step 17 notes: testing, evals and observability
 
+Live server: https://learn-mcp-step-17.fde-bootcamp-1-2.workers.dev/mcp
+Route: FDE Hackathon, on my own
+
 ## Test plan (prompt 2)
 
 | Kind | What it catches that the others don't | Where |
@@ -40,4 +43,94 @@ Also fixed: `get_report_status` and `approve_report` named only `start_sales_rep
 
 ### Manual pass
 
-Results per client go in `evals/results.md`.
+Full results per client are in `evals/results.md`. Both passes ran on 2026-12-19 against the deployed step 17 server, each in a different company.
+
+| Client | First try | Final | Misses |
+| --- | --- | --- | --- |
+| claude.ai | 25 / 30 | 27 / 30 | 12 (never chose `compare_designs`), 28 and 30 (checked first, then asked for details), 22 and 26 (fixed by rerunning in a new chat) |
+| ChatGPT | 28 / 30 | 28 / 30 | 21 and 29 (read first, then called the right tool second) |
+
+What I learned from it:
+
+- The first Claude pass ran all 30 requests in one chat, and earlier answers changed later choices. Each request needs its own chat.
+- Case 28 was wrong: it asked to remove someone who was not a member, so the right behaviour was not to call `remove_member`. I changed it to a real member and declined the confirmation.
+- Most misses were a read-only check before a write (look at the draft, the settings or the members first). The first-tool rule counts that as a miss, so I count it the same way in both clients.
+- The one real description problem is `compare_designs`: Claude answered the spreadsheet question with `answer_business_question` twice, while ChatGPT chose `compare_designs`.
+
+## Observability (prompt 5)
+
+- Every tool call writes one `tool_call` JSON line: tool, request id, trace id, company, user, role, tier, duration, result and error type. It never holds a token, an email or the tool's arguments. A refused or failed call goes to the error stream.
+- Workers Logs and traces are on, with every request sampled (`cloudflare.config.ts`).
+- Custom spans: `tool <name>`, `db <binding>` and `db connect`, `queue send ...`, `queue consume ...`, and `workflow create/status/approve/confirm/terminate`.
+- `OBSERVABILITY.md` explains where each signal lives and what to check when something breaks.
+- `test/observability.test.ts`: 8 tests. All 10 affected test files pass.
+
+## Architecture rules (prompt 6)
+
+- `ARCHITECTURE.md` holds five rules, each one my decision: only the tenant module opens a transaction and sets the tenant; only the tenant helpers build KV keys and Durable Object names; one secrets module reads secrets from env; tools never import the database driver; no tool or schema takes a company or user id.
+- `scripts/check-architecture.sh` (`npm run check:architecture`) checks them. It exits 2 when a folder is missing or a search fails, and its top comment lists what a text search cannot catch.
+- To show it works, I added a direct `pg` import to one tool: the check failed (rules 4a and 4b), and I undid the edit. Planted KV mistakes failed rule 2b in the same way.
+
+## CI, deploy, logs and traces (prompt 7)
+
+### CI
+
+`.github/workflows/step-17-tests.yml` runs on every push to any branch, in two jobs:
+
+- `architecture`: `bash scripts/check-architecture.sh`. It needs no install and no secrets, so a crossed boundary fails in seconds even if the long test job fails.
+- `test`: the typecheck, the widget build, the retrieval question set, then every other test.
+
+### Before the deploy
+
+- Full suite: 740 / 742 pass (60 files). The 2 failures came at the moment Neon dropped the connection ("socket has been closed"). Rerunning the two files gave 19 / 20, with a different test hit by the same drop, and that test then passed alone.
+
+### Deploy
+
+- The step 17 Worker was new, and Cloudflare refuses to set secrets on a Worker that does not exist yet. So the first deploy took them from a git-ignored file, holding only the two secrets: `npx cf deploy --secrets-file .env.deploy`.
+- The `/mcp` endpoint answers 401 without a token, and the OAuth discovery documents answer 200.
+- `find_products` first failed because the step 17 production branch had no product embeddings. `npm run embed -- <org id> company-a --prod` (Claude's company) and `company-b` (ChatGPT's company) loaded 15 policy passages and 16 product descriptions each.
+
+### Reading the logs, a trace and the metrics
+
+Run these from the step folder. From the repo root, cf picks another Cloudflare account.
+
+- Live logs: `npx cf observability tail --worker learn-mcp-step-17`
+- Tool calls: `npx cf o11y telemetry query --view events` with a filter on `event` equal to `tool_call` (and on `orgId` for one company)
+- One trace: the same query with a filter on `$metadata.traceId` gives every span of one request
+- Metrics: `--view calculations` with `count`, `avg` and `p99` of `durationMs`, grouped by `tool`
+
+A `list_orders` call from Claude, as a trace:
+
+```
+POST  3909 ms
+  d1_all  ~245 ms  x3           (Better Auth: token, keys, membership)
+  db HYPERDRIVE  996 ms  ok     (tenant check)
+  tool list_orders  2153 ms  ok
+    durable_object_subrequest  324 ms   (read limit)
+    db HYPERDRIVE  1099 ms  ok
+    db HYPERDRIVE  1008 ms  ok
+```
+
+Most of each request is opening a connection to Neon, about one second each time.
+
+### Found, not fixed
+
+- Every run of the one-minute outbox sweeper logs a `db_connection_error` ("socket has been closed") while the run itself ends `ok`. Most of the error-level events in the logs are these. It was already there before this step, and it is left for later.
+- The eval pass changed real data in both companies: new orders, report runs, an invitation, the currency set to PKR, and (in one company) a new playbook target.
+
+### Screenshots
+
+- `claude.png`: a Claude chat calling the server's tools, with the orders table widget.
+- `chatgpt.png`: a ChatGPT chat calling the server.
+- `evals-results.png`: the totals and misses in `evals/results.md`.
+- `trace.png`: a trace of an `answer_business_question` call in the Cloudflare dashboard, with the `tool`, `db HYPERDRIVE` and `db connect` spans.
+- Still to add after the push: passing CI.
+
+## Reflection
+
+- **What I learned:** tests prove how the code works; evals show how the AI's output is, whether it calls the right tool. If I update a tool description, I have to run the evals again.
+- **What was hard, and how I got past it:**
+  - Tests failing because Neon dropped the connection, not because of my code. I read the error lines ("socket has been closed"), reran only the failed files, and they passed.
+  - The first deploy refused to start: a new Worker can't get secrets before it exists. I put only the two secrets in a git-ignored file and deployed with `--secrets-file`.
+  - I ran all 30 eval prompts in one chat, so earlier answers changed later tool choices. I reran the misses, each in a new chat.
+  - Eval case 28 asked to remove someone who was not a member, so the model was right not to call `remove_member`. I changed the case to a real member and declined the confirmation.

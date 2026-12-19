@@ -1,5 +1,10 @@
-# Step 15 in CI: the type check, the widget build, the retrieval question set,
-# then every test.
+# Step 17 in CI, on every push to any branch (and on pull requests):
+# - architecture: scripts/check-architecture.sh (ARCHITECTURE.md). Its own
+#   job, with no secrets and no install, so a change that crosses a boundary
+#   fails in seconds, even when the long test job fails or times out.
+# - test: the type check, the widget build, the retrieval question set, then
+#   every test (unit, two-user, observability and the eval-set check
+#   included).
 #
 # The retrieval question set runs with the test embedder (EMBEDDINGS=test in
 # vitest.config.ts), so CI needs no Cloudflare login and no Workers AI token.
@@ -41,6 +46,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  architecture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: step-17-testing-and-observability
+    steps:
+      - uses: actions/checkout@v5
+
+      # Plain bash and grep: nothing to install. Exit 1 means a rule is
+      # broken, exit 2 means the check could not run (a folder is missing or
+      # a search failed). Both fail the job.
+      - name: Architecture check
+        run: bash scripts/check-architecture.sh
+
   test:
     runs-on: ubuntu-latest
     # A GitHub runner has 2 CPUs, so the suite takes 2 to 3 times as long

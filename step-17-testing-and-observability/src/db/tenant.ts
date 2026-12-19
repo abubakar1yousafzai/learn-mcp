@@ -1,5 +1,9 @@
 import type { ServerContext } from "@modelcontextprotocol/server";
 import type { Client } from "pg";
+// Step 17: the connection type for code outside src/db/ that is handed one
+// (a tool's query helpers), so it never imports the driver itself
+// (ARCHITECTURE.md, rule 4).
+export type { ClientBase as DbClient } from "pg";
 import { tenantOf } from "../tenant/context";
 import { type DatabaseBinding, SHARED_DATABASE } from "../../db/databases";
 import { withDb } from "./client";

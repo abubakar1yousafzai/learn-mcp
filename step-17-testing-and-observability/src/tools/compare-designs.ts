@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { requireScopes } from "@modelcontextprotocol/server";
 import { SCOPES } from "../auth/scopes";
-import type { ClientBase } from "pg";
+import type { DbClient } from "../db/tenant";
 import { z } from "zod";
 import { tenantOf } from "../tenant/context";
 import { forTenant } from "../db/tenant";
@@ -26,7 +26,7 @@ type Comparison = { flatSpreadsheet: Row[]; normalized: Row[]; differences: Row[
 const COMPARISONS = {
   customer_count: {
     asks: "how many customers are there",
-    run: async (db: ClientBase, orgId: string): Promise<Comparison> => {
+    run: async (db: DbClient, orgId: string): Promise<Comparison> => {
       const flat = (
         await db.query<Row>(`
           select count(distinct customer_name)::int as customer_names,
@@ -61,7 +61,7 @@ const COMPARISONS = {
   },
   customer_cities: {
     asks: "which city is each customer in",
-    run: async (db: ClientBase, orgId: string): Promise<Comparison> => {
+    run: async (db: DbClient, orgId: string): Promise<Comparison> => {
       const flat = (
         await db.query<{ email: string; name: string; cities: string[]; rows: number }>(`
           select customer_email as email, min(customer_name) as name,
@@ -88,7 +88,7 @@ const COMPARISONS = {
   },
   revenue_by_category: {
     asks: "how much revenue each category earned",
-    run: async (db: ClientBase, orgId: string): Promise<Comparison> => {
+    run: async (db: DbClient, orgId: string): Promise<Comparison> => {
       // Only rows with a single number can be summed; list cells are skipped.
       const flat = (
         await db.query<{ category: string; revenue: number }>(`
@@ -136,7 +136,7 @@ const COMPARISONS = {
   },
   units_by_product: {
     asks: "how many units of each product were sold",
-    run: async (db: ClientBase, orgId: string): Promise<Comparison> => {
+    run: async (db: DbClient, orgId: string): Promise<Comparison> => {
       const flat = (
         await db.query<{ product: string; units: number }>(`
           select product_name as product, sum(quantity::int)::int as units
@@ -174,7 +174,7 @@ type ComparisonName = keyof typeof COMPARISONS;
 const COMPARISON_NAMES = Object.keys(COMPARISONS) as [ComparisonName, ...ComparisonName[]];
 
 // The caller's customers with these emails.
-async function namesByEmail(db: ClientBase, orgId: string, emails: string[]): Promise<Map<string, { name: string; city: string }>> {
+async function namesByEmail(db: DbClient, orgId: string, emails: string[]): Promise<Map<string, { name: string; city: string }>> {
   const { rows } = await db.query<{ email: string; name: string; city: string }>(
     "select email, name, city from customers where org_id = $1 and email = any($2::text[])",
     [orgId, emails],

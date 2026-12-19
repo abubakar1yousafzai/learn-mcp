@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { Client } from "pg";
 import { type DatabaseBinding, isDatabaseBinding } from "../../db/databases";
+import { inSpan } from "../observability/span";
 import { errorForLog } from "./log-error";
 
 // The only place the Worker opens a connection to Neon.
@@ -60,9 +61,15 @@ export async function withDb<T>(database: DatabaseBinding, work: (db: Client) =>
     console.error(JSON.stringify({ event: "db_connection_error", error: errorForLog(error) }));
   });
 
+  // Step 17: one span per connection ("db <binding>"), with the connect
+  // time as its own child span, so a trace shows whether a slow call waited
+  // on Neon itself or on reaching it. The binding name only: never the SQL,
+  // its values or the connection string.
   try {
-    await client.connect();
-    return await work(client);
+    return await inSpan(`db ${database}`, { "db.system": "postgresql", "db.binding": database }, async () => {
+      await inSpan("db connect", { "db.binding": database }, () => client.connect());
+      return work(client);
+    });
   } finally {
     // Always close, even when the query failed, so no socket is left open.
     // A failure to close is logged, never allowed to hide the real result.

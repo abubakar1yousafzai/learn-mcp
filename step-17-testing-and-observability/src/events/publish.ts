@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { errorForLog } from "../db/log-error";
+import { inSpan } from "../observability/span";
 import type { EventMessage } from "../schemas/events";
 import type { TenantEnvelope } from "../tenant/names";
 
@@ -17,7 +18,8 @@ import type { TenantEnvelope } from "../tenant/names";
 export async function publishEvents(tenant: TenantEnvelope): Promise<void> {
   const message: EventMessage = { tenant: { orgId: tenant.orgId, userId: tenant.userId, requestId: tenant.requestId } };
   try {
-    await env.EVENTS.send(message);
+    // Step 17: a span per send (ids only, as in every log line).
+    await inSpan("queue send EVENTS", { "messaging.destination": "EVENTS", "messaging.batch.message_count": 1 }, () => env.EVENTS.send(message));
   } catch (error) {
     // Ids only, as in every log line.
     console.error(JSON.stringify({ event: "event_publish_failed", orgId: tenant.orgId, requestId: tenant.requestId, error: errorForLog(error) }));
@@ -30,5 +32,7 @@ export async function publishEventsFor(tenants: TenantEnvelope[]): Promise<void>
   const messages = tenants.map((tenant): { body: EventMessage } => ({
     body: { tenant: { orgId: tenant.orgId, userId: tenant.userId, requestId: tenant.requestId } },
   }));
-  await env.EVENTS.sendBatch(messages);
+  await inSpan("queue send EVENTS", { "messaging.destination": "EVENTS", "messaging.batch.message_count": messages.length }, () =>
+    env.EVENTS.sendBatch(messages),
+  );
 }

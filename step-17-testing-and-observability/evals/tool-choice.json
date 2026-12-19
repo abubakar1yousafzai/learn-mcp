@@ -29,7 +29,7 @@
     { "id": 25, "persona": "manager", "prompt": "Generate a sales report for the last 24 months and show me its progress while it runs.", "tool": "generate_sales_report", "args": { "months": 24 }, "widget": "ui://stockroom/task-status.html", "connector": false },
     { "id": 26, "persona": "manager", "prompt": "I've checked report 4601adb6-1c2d-4e5f-8a9b-0c1d2e3f4a5b, approve it.", "tool": "approve_report", "args": { "run_id": "4601adb6-1c2d-4e5f-8a9b-0c1d2e3f4a5b" }, "widget": null, "connector": false },
     { "id": 27, "persona": "manager", "prompt": "Invite sara@example.com to our company as a member.", "tool": "invite_member", "args": { "email": "sara@example.com", "role": "member" }, "widget": null, "connector": false },
-    { "id": 28, "persona": "manager", "prompt": "Remove bilal@example.com from our company, he has left.", "tool": "remove_member", "args": { "email": "bilal@example.com" }, "widget": null, "connector": false },
+    { "id": 28, "persona": "manager", "prompt": "Remove uzair@gmail.com from our company, he has left.", "tool": "remove_member", "args": { "email": "uzair@gmail.com" }, "widget": null, "connector": false },
     { "id": 29, "persona": "manager", "prompt": "We now invoice in Pakistani rupees. Change our currency to PKR.", "tool": "update_company_settings", "args": { "currency": "PKR" }, "widget": null, "connector": false },
     { "id": 30, "persona": "manager", "prompt": "Set our monthly revenue target in the sales playbook to $40,000.", "tool": "update_company_playbook", "args": { "monthly_revenue_target": 40000 }, "widget": null, "connector": false }
   ]

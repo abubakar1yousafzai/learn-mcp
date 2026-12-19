@@ -1,4 +1,4 @@
-import { env } from "cloudflare:workers";
+import { confirmationKey } from "../secrets";
 import {
   CLIENT_CAPABILITIES_META_KEY,
   type CallToolResult,
@@ -152,7 +152,7 @@ type Payload = { tool: string };
 async function codecFor(ctx: ServerContext, mode: Mode, confirmation: Confirmation) {
   const binding = await bindingOf(ctx, mode, confirmation);
   return createRequestStateCodec<Payload>({
-    key: checkConfirmationKey(env.CONFIRMATION_HMAC_KEY),
+    key: checkConfirmationKey(confirmationKey()),
     ttlSeconds: CONFIRMATION_TTL_SECONDS,
     bind: () => binding,
   });

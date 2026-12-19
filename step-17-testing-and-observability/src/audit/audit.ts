@@ -1,6 +1,8 @@
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import { errorForLog } from "../db/log-error";
 import { forTenant } from "../db/tenant";
+import { inSpan } from "../observability/span";
+import { logToolCall } from "../observability/tool-log";
 import { clientIdOf, tenantOf } from "../tenant/context";
 
 // Step 16: the audit log of tool calls (db/migrations/0018_audit_log.sql).
@@ -20,6 +22,12 @@ import { clientIdOf, tenantOf } from "../tenant/context";
 // no tool can be added without being audited. A failed audit write never
 // fails the call (the user's work is done by then): it is logged as
 // audit_write_failed, so a gap in the log is visible.
+//
+// Step 17: the same wrapper also writes the per-call log line (tool_call,
+// src/observability/tool-log.ts) and puts each call in its own span
+// ("tool <name>"), so the database, queue and Workflow spans of a call nest
+// under it in the trace. The log line comes before the audit write, so a
+// slow or failed audit write never hides it.
 
 export type Outcome = "ok" | "error" | "refused" | "rate_limited" | "confirmation_asked";
 
@@ -63,16 +71,25 @@ export function auditToolCalls(server: McpServer): void {
     register(name, config, (async (...args: any[]) => {
       // The context is the last argument (tools with no input get only it).
       const ctx = args.at(-1) as ServerContext;
-      const started = Date.now();
-      let result: unknown;
-      try {
-        result = await callback(...args);
-      } catch (error) {
-        await record(ctx, name, "error", Date.now() - started);
-        throw error;
-      }
-      await record(ctx, name, outcomeOf(result), Date.now() - started);
-      return result;
+      const { orgId, userId, role, tier, requestId } = tenantOf(ctx);
+      return inSpan(`tool ${name}`, { "mcp.tool": name, "stockroom.request_id": requestId, "stockroom.tier": tier }, async () => {
+        const started = Date.now();
+        const base = { tool: name, requestId, orgId, userId, role, tier };
+        let result: unknown;
+        try {
+          result = await callback(...args);
+        } catch (error) {
+          const durationMs = Date.now() - started;
+          logToolCall({ ...base, durationMs, outcome: "error", thrown: error });
+          await record(ctx, name, "error", durationMs);
+          throw error;
+        }
+        const durationMs = Date.now() - started;
+        const outcome = outcomeOf(result);
+        logToolCall({ ...base, durationMs, outcome, result });
+        await record(ctx, name, outcome, durationMs);
+        return result;
+      });
     }) as never);
   server.registerTool = wrapped as typeof server.registerTool;
 }

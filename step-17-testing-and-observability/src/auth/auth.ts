@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { authSecret } from "../secrets";
 import { type Auth, createAuth } from "./create-auth";
 
 // Shorter than this is too easy to guess. 32 random bytes in base64 (what
@@ -48,7 +49,7 @@ export function getAuth(): Auth {
   instance ??= createAuth({
     database: env.AUTH_DB,
     baseURL: env.BETTER_AUTH_URL,
-    secret: checkSecret(env.BETTER_AUTH_SECRET),
+    secret: checkSecret(authSecret()),
     ssoIdpOrigins: parseOrigins(env.SSO_IDP_ORIGINS),
   });
   return instance;

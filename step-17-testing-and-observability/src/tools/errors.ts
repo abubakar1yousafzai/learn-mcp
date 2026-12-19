@@ -14,8 +14,21 @@ export type ToolError = {
   content: [{ type: "text"; text: string }];
 };
 
-export function toolError(text: string): ToolError {
-  return { isError: true, content: [{ type: "text", text }] };
+// Step 17: what kind of error a result is, for the per-call log line
+// (src/observability/tool-log.ts). Kept beside the result in a WeakMap, not
+// in it, so the client never sees it and the log never has to guess from
+// the wording.
+export type ErrorType = "tool_error" | "storage" | "state" | "embedding" | "forbidden";
+const errorTypes = new WeakMap<object, ErrorType>();
+
+export function errorTypeOf(result: unknown): ErrorType | undefined {
+  return typeof result === "object" && result !== null ? errorTypes.get(result) : undefined;
+}
+
+export function toolError(text: string, type: ErrorType = "tool_error"): ToolError {
+  const result: ToolError = { isError: true, content: [{ type: "text", text }] };
+  errorTypes.set(result, type);
+  return result;
 }
 
 // For a failure we did not expect (Neon unreachable, a timeout, a dropped
@@ -31,6 +44,7 @@ export function storageError(tool: string, error: unknown, retry = "Try the same
   return toolError(
     `The sales database could not be reached just now. ${retry} ` +
       "If it fails again, tell the user the sales data service is having trouble.",
+    "storage",
   );
 }
 
@@ -42,6 +56,7 @@ export function stateError(tool: string, error: unknown): ToolError {
   return toolError(
     "The draft order could not be reached just now. Try the same call once more. " +
       "If it fails again, tell the user drafts are having trouble.",
+    "state",
   );
 }
 
@@ -54,6 +69,7 @@ export function embeddingError(tool: string, error: unknown): ToolError {
   return toolError(
     "The search service could not read the request just now. Try the same call once more. " +
       "If it fails again, tell the user search is having trouble.",
+    "embedding",
   );
 }
 
@@ -65,5 +81,6 @@ export function forbidden(action: string): ToolError {
   return toolError(
     `403 Forbidden: only company admins can ${action}, and you are a member. ` +
       "Do not retry. Tell the user to ask one of their company's admins.",
+    "forbidden",
   );
 }

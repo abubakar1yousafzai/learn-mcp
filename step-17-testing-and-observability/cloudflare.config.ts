@@ -31,8 +31,21 @@ export default defineConfig({
     // compatibility is on by default for dates from 2026-08-04.
     compatibilityDate: "2026-12-17",
     entrypoint,
+    // Step 17: Workers Logs and traces (OBSERVABILITY.md). Every request is
+    // logged and traced while Stockroom is small; lower the sampling rates
+    // (0 to 1) when traffic grows, since stored logs and traces count toward
+    // the account's observability usage. Traces are kept for seven days.
     observability: {
       enabled: true,
+      logs: {
+        enabled: true,
+        headSamplingRate: 1,
+        invocationLogs: true,
+      },
+      traces: {
+        enabled: true,
+        headSamplingRate: 1,
+      },
     },
     env: {
       // This Worker's public origin. Better Auth builds its issuer, endpoint

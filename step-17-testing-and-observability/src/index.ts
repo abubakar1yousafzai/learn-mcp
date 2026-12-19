@@ -5,6 +5,7 @@ import { ALL_SCOPES, METHOD_SCOPES, SCOPES, scopesIn } from "./auth/scopes";
 import { authPage } from "./auth/pages";
 import { errorForLog } from "./db/log-error";
 import { handler } from "./handler";
+import { inSpan, traceIdNow } from "./observability/span";
 import { consumeDeadLetterBatch, consumeImportBatch, isDeadLetterQueue } from "./imports/consume";
 import { consumeEventBatch, consumeEventDeadLetters, isEventsQueue } from "./events/consume";
 import { publishEvents } from "./events/publish";
@@ -169,6 +170,8 @@ function getProtectedMcp(): (request: Request) => Promise<Response> {
           JSON.stringify({
             event: "mcp_request",
             requestId,
+            // Step 17: the id of this request's trace, to jump from a log line to it.
+            traceId: traceIdNow() ?? null,
             orgId: tenant.orgId,
             userId: tenant.userId,
             role: tenant.role,
@@ -231,14 +234,19 @@ export default {
   //
   // From step 15 the same handler also serves the events queue and its
   // dead-letter queue (src/events/consume.ts), told apart by name.
+  //
+  // Step 17: each batch runs in a span ("queue consume <queue>") with its
+  // size, so its database spans nest under it in the trace.
   async queue(batch) {
-    if (isEventsQueue(batch.queue)) {
-      if (isDeadLetterQueue(batch.queue)) await consumeEventDeadLetters(batch);
-      else await consumeEventBatch(batch, publishEvents);
-      return;
-    }
-    if (isDeadLetterQueue(batch.queue)) await consumeDeadLetterBatch(batch);
-    else await consumeImportBatch(batch);
+    await inSpan(`queue consume ${batch.queue}`, { "messaging.destination": batch.queue, "messaging.batch.message_count": batch.messages.length }, async () => {
+      if (isEventsQueue(batch.queue)) {
+        if (isDeadLetterQueue(batch.queue)) await consumeEventDeadLetters(batch);
+        else await consumeEventBatch(batch, publishEvents);
+        return;
+      }
+      if (isDeadLetterQueue(batch.queue)) await consumeDeadLetterBatch(batch);
+      else await consumeImportBatch(batch);
+    });
   },
 
   // The outbox sweeper (step 15), every minute (the cron trigger in

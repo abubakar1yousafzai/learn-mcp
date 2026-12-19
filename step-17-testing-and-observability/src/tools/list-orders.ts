@@ -2,7 +2,7 @@ import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { requireScopes } from "@modelcontextprotocol/server";
 import { SCOPES } from "../auth/scopes";
 import type { McpServer } from "@modelcontextprotocol/server";
-import { env } from "cloudflare:workers";
+import { authSecret } from "../secrets";
 import { z } from "zod";
 import { listOrdersOutputSchema as outputSchema } from "../schemas/orders";
 import { ORDERS_TABLE_URI } from "../widgets/resources";
@@ -90,7 +90,7 @@ export function registerListOrders(server: McpServer): void {
 
       let after: { date: string; id: number } | null = null;
       if (cursor) {
-        const decoded = await decodeCursor(cursor, owner, env.BETTER_AUTH_SECRET);
+        const decoded = await decodeCursor(cursor, owner, authSecret());
         if (!decoded) {
           return toolError(
             "cursor is not one this tool made for you. Pass next_cursor exactly as returned, or leave cursor out to start again.",
@@ -119,7 +119,7 @@ export function registerListOrders(server: McpServer): void {
       const last = page.at(-1);
       const next_cursor =
         rows.length > limit && last
-          ? await encodeCursor({ after: { date: last.order_date, id: last.order_id }, filters }, owner, env.BETTER_AUTH_SECRET)
+          ? await encodeCursor({ after: { date: last.order_date, id: last.order_id }, filters }, owner, authSecret())
           : null;
 
       const text =

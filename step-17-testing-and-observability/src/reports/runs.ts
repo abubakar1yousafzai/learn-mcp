@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import type { ServerContext } from "@modelcontextprotocol/server";
 import { errorForLog } from "../db/log-error";
 import { forTenant } from "../db/tenant";
+import { inSpan } from "../observability/span";
 import {
   type ApprovalPayload,
   type ConfirmationPayload,
@@ -33,6 +34,14 @@ import { tenantEnvelope, tenantWorkflowId } from "../tenant/names";
 // cf's generated types leave a bindings.workflow() binding untyped (as with
 // USER_STATE); this names its params.
 const workflow = () => env.SALES_REPORT as Workflow<ReportParams>;
+
+// Step 17: every call to the Workflow binding runs in a span named for what
+// it does ("workflow create", "workflow status", ...), with the run id. The
+// instance id is not added: it holds the company id, which the tool_call
+// line already carries.
+function workflowCall<T>(op: string, runId: string, work: () => Promise<T>): Promise<T> {
+  return inSpan(`workflow ${op}`, { "workflow.binding": "SALES_REPORT", "workflow.op": op, "stockroom.run_id": runId }, work);
+}
 
 // "2026-11" -> the 12 months ending with it: 2025-12-01 to 2026-12-01
 // (the end is the first day after the period, as the Workflow expects).
@@ -113,7 +122,7 @@ export async function startReportRun(
   );
 
   try {
-    await workflow().create({ id: tenantWorkflowId(ctx, runId), params });
+    await workflowCall("create", runId, () => workflow().create({ id: tenantWorkflowId(ctx, runId), params }));
   } catch (error) {
     // No instance, so nothing will ever run: say so in the record rather
     // than leave a report "running" forever.
@@ -203,7 +212,7 @@ async function withRunError(ctx: ServerContext, detail: ReportDetail): Promise<R
   if (!OPEN_REPORT_STATUSES.includes(detail.status)) return detail;
   let status: InstanceStatus;
   try {
-    status = await (await workflow().get(tenantWorkflowId(ctx, detail.run_id))).status();
+    status = await workflowCall("status", detail.run_id, async () => (await workflow().get(tenantWorkflowId(ctx, detail.run_id))).status());
   } catch (error) {
     // Not created yet, or Workflows can't be reached: what Neon says stands.
     console.error(JSON.stringify({ event: "report_status_error", runId: detail.run_id, error: errorForLog(error) }));
@@ -274,10 +283,11 @@ export async function approveReportRun(ctx: ServerContext, runId: string): Promi
   if (row.status !== "awaiting_approval") return { kind: "not_ready", status: row.status };
 
   const payload: ApprovalPayload = { approverUserId: userId, requestId };
-  const instance = await workflow().get(tenantWorkflowId(ctx, runId));
   // Sending it twice is harmless: the run takes the first, and nothing
   // waits for a second.
-  await instance.sendEvent({ type: REPORT_APPROVAL.eventType, payload });
+  await workflowCall("approve", runId, async () =>
+    (await workflow().get(tenantWorkflowId(ctx, runId))).sendEvent({ type: REPORT_APPROVAL.eventType, payload }),
+  );
   return { kind: "sent" };
 }
 
@@ -309,7 +319,7 @@ export async function cancelReportRun(ctx: ServerContext, runId: string): Promis
   if (result.kind !== "cancelled") return result;
 
   try {
-    await (await workflow().get(tenantWorkflowId(ctx, runId))).terminate();
+    await workflowCall("terminate", runId, async () => (await workflow().get(tenantWorkflowId(ctx, runId))).terminate());
   } catch (error) {
     // Already finished, or not created yet: nothing left to stop.
     console.error(JSON.stringify({ event: "report_terminate_error", runId, orgId, error: errorForLog(error) }));
@@ -337,9 +347,10 @@ export async function answerReportConfirmation(ctx: ServerContext, runId: string
   if (row.status !== "awaiting_confirmation") return { kind: "not_waiting" };
 
   const payload: ConfirmationPayload = { orgId, userId, requestId, confirmed };
-  const instance = await workflow().get(tenantWorkflowId(ctx, runId));
   // Sending twice is harmless: the run takes the first, and nothing waits
   // for a second.
-  await instance.sendEvent({ type: REPORT_CONFIRMATION.eventType, payload });
+  await workflowCall("confirm", runId, async () =>
+    (await workflow().get(tenantWorkflowId(ctx, runId))).sendEvent({ type: REPORT_CONFIRMATION.eventType, payload }),
+  );
   return { kind: "sent" };
 }

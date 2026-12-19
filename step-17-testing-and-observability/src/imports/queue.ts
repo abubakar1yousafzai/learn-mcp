@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import type { ServerContext } from "@modelcontextprotocol/server";
+import { inSpan } from "../observability/span";
 import { tenantEnvelope } from "../tenant/names";
 import { IMPORT_LIMITS, type ImportMessage, type ImportRow } from "../schemas/imports";
 
@@ -22,5 +23,8 @@ export function importMessages(ctx: ServerContext, importId: string, rows: Impor
 // Resolves once Queues has stored every message. Either all are queued or
 // the call throws: sendBatch is one request.
 export async function sendImportMessages(messages: ImportMessage[]): Promise<void> {
-  await env.ORDER_IMPORTS.sendBatch(messages.map((body) => ({ body })));
+  // Step 17: a span per send, with the message count (never the rows).
+  await inSpan("queue send ORDER_IMPORTS", { "messaging.destination": "ORDER_IMPORTS", "messaging.batch.message_count": messages.length }, () =>
+    env.ORDER_IMPORTS.sendBatch(messages.map((body) => ({ body }))),
+  );
 }
