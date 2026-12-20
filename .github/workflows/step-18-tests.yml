@@ -1,0 +1,110 @@
+# Step 18 in CI, on every push to any branch (and on pull requests):
+# - architecture: scripts/check-architecture.sh (ARCHITECTURE.md). Its own
+#   job, with no secrets and no install, so a change that crosses a boundary
+#   fails in seconds, even when the long test job fails or times out.
+# - test: the type check, the widget build, the retrieval question set, then
+#   every test (unit, two-user, observability and the eval-set check
+#   included).
+#
+# The retrieval question set runs with the test embedder (EMBEDDINGS=test in
+# vitest.config.ts), so CI needs no Cloudflare login and no Workers AI token.
+# It fails the build if found-in-the-top-three or correct abstentions drop
+# below evals/retrieval-baseline.json.
+#
+# The database: a Postgres 17 with pgvector in a service container on the
+# runner, not Neon. test/global-setup.ts sees TEST_POSTGRES_URL and makes the
+# shared and enterprise test databases there, with the same roles as Neon
+# (neondb_owner, stockroom_app), then drops them. Every test still runs
+# against real Postgres, but no query crosses the internet, so a dropped Neon
+# connection can't time a run out, and CI needs no secrets at all.
+# Local runs (npm test) still make Neon branches from .env.test, and the
+# deployed server is checked against Neon itself.
+# The superuser password below belongs to a container that lives only for
+# this job, so it is not a secret.
+name: step-18 tests
+
+on:
+  push:
+    # Branches only: a tag push (step-NN-done) ignores `paths`, so without
+    # this every step's workflow would run on every tag.
+    branches: ["**"]
+    paths:
+      - "step-18-deploy-and-test/**"
+      - ".github/workflows/step-18-tests.yml"
+  pull_request:
+    paths:
+      - "step-18-deploy-and-test/**"
+      - ".github/workflows/step-18-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time per branch: a newer push makes an older run pointless.
+concurrency:
+  group: step-18-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  architecture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: step-18-deploy-and-test
+    steps:
+      - uses: actions/checkout@v5
+
+      # Plain bash and grep: nothing to install. Exit 1 means a rule is
+      # broken, exit 2 means the check could not run (a folder is missing or
+      # a search failed). Both fail the job.
+      - name: Architecture check
+        run: bash scripts/check-architecture.sh
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: step-18-deploy-and-test
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        # Wait until Postgres accepts connections before the steps start.
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      # The Worker imports the built widgets (widgets/dist/*.html), and the
+      # steps below call vitest directly rather than through `npm test`, so
+      # the widgets are built here first.
+      - name: Build widgets
+        run: npm run build:widgets
+
+      - name: Retrieval question set (fails on a drop)
+        run: npm run eval:retrieval:ci
+
+      - name: All other tests
+        run: npx vitest run --exclude test/retrieval-eval.test.ts

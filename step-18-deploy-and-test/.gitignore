@@ -1,0 +1,11 @@
+# wrangler files
+.wrangler
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example
+.cloudflare/
+node_modules/
+
+# The enterprise Hyperdrive request, also with a password
+hyperdrive-*.json
