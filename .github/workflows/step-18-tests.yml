@@ -1,4 +1,7 @@
 # Step 18 in CI, on every push to any branch (and on pull requests):
+# - build: after the checks, `cf build` once per mode (staging, production),
+#   kept as artifacts; deploy-staging (push to main) and deploy-production
+#   (started by hand) upload those builds with `cf deploy --prebuilt`.
 # - architecture: scripts/check-architecture.sh (ARCHITECTURE.md). Its own
 #   job, with no secrets and no install, so a change that crosses a boundary
 #   fails in seconds, even when the long test job fails or times out.
@@ -41,9 +44,11 @@ permissions:
   contents: read
 
 # One run at a time per branch: a newer push makes an older run pointless.
+# On main a run may be deploying, so it is never cancelled there; the newer
+# run waits instead.
 concurrency:
   group: step-18-tests-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   architecture:
@@ -108,3 +113,125 @@ jobs:
 
       - name: All other tests
         run: npx vitest run --exclude test/retrieval-eval.test.ts
+
+  # ---- Build once, deploy that build (step 18) ------------------------------
+  # Each environment is built ONCE, after the checks pass, with
+  # `cf build --mode <mode>`. The Build Output (.cloudflare/output) records the
+  # mode and is kept as an artifact, and the deploy jobs upload exactly those
+  # files with `cf deploy --prebuilt --mode <mode>`: what was checked is what
+  # ships, and a prebuilt deploy with a different mode fails by design.
+  # Building needs no Cloudflare login and no secret.
+  build:
+    needs: [architecture, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        mode: [staging, production]
+    defaults:
+      run:
+        working-directory: step-18-deploy-and-test
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Build (${{ matrix.mode }})
+        run: npm run build:${{ matrix.mode }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.mode }}
+          path: step-18-deploy-and-test/.cloudflare/output
+          include-hidden-files: true
+          retention-days: 14
+
+  # Deploys run only once the repository variable CLOUDFLARE_ACCOUNT_ID is set
+  # (Settings, Secrets and variables, Actions, Variables), with the secret
+  # CLOUDFLARE_API_TOKEN beside it. Until then they are skipped, so a push never
+  # fails for a missing login. The Worker's own secrets (BETTER_AUTH_SECRET,
+  # CONFIRMATION_HMAC_KEY) are never in CI: they already live in each Worker.
+  #
+  # Staging: every push to main, after the checks and the build.
+  deploy-staging:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: staging
+    # Never cancel a deploy halfway; a newer one waits its turn.
+    concurrency:
+      group: step-18-deploy-staging
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: step-18-deploy-and-test
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+
+      # Only the cf CLI is needed: the code is already built.
+      - name: Install
+        run: npm ci
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-staging
+          path: step-18-deploy-and-test/.cloudflare/output
+
+      - name: Deploy the staging build
+        run: npm run deploy:prebuilt:staging -- --message "CI ${{ github.sha }}"
+
+  # Production: only when started by hand (Actions, step-18 tests, Run
+  # workflow, on main), and through the "production" environment, so its
+  # protection rules (required reviewers) apply. Step 18's next prompt adds
+  # the staging eval gate before it.
+  deploy-production:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    concurrency:
+      group: step-18-deploy-production
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: step-18-deploy-and-test
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-production
+          path: step-18-deploy-and-test/.cloudflare/output
+
+      - name: Deploy the production build
+        run: npm run deploy:prebuilt:production -- --message "CI ${{ github.sha }}"

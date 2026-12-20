@@ -21,7 +21,7 @@ import {
   WORKERS_AI_MODEL,
 } from "../src/ai/vectors.ts";
 import { splitRules, type Passage } from "../src/policies/split.ts";
-import { type OwnerTarget, ownerUrlFor } from "./owner-url.ts";
+import { type OwnerTarget, ownerUrlFor, type Target } from "./owner-url.ts";
 
 export const SETS = ["company-a", "company-b"] as const;
 export type PolicySet = (typeof SETS)[number];
@@ -123,8 +123,8 @@ export async function withClient<T>(target: OwnerTarget, work: (client: Client) 
 }
 
 // The company's own database, from its tenants row (as db:seed does).
-export async function companyTarget(orgId: string, prod: boolean): Promise<OwnerTarget> {
-  const shared = ownerUrlFor(SHARED_DATABASE, prod);
+export async function companyTarget(orgId: string, target: Target): Promise<OwnerTarget> {
+  const shared = ownerUrlFor(SHARED_DATABASE, target);
   const binding = await withClient(shared, async (client) => {
     const { rows } = await client.query<{ database_binding: string | null }>(
       "select database_binding from tenants where org_id = $1",
@@ -133,7 +133,7 @@ export async function companyTarget(orgId: string, prod: boolean): Promise<Owner
     return rows[0]?.database_binding ?? SHARED_DATABASE;
   });
   if (!isDatabaseBinding(binding)) throw new Error(`The tenants row names ${binding}, which db/databases.ts doesn't list.`);
-  return binding === SHARED_DATABASE ? shared : ownerUrlFor(binding, prod);
+  return binding === SHARED_DATABASE ? shared : ownerUrlFor(binding, target);
 }
 
 export type LoadReport = { passages: number; products: number };

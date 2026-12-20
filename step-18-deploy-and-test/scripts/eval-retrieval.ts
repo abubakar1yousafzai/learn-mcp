@@ -51,7 +51,7 @@ const baselines = baselineSchema.parse(JSON.parse(await readFile(join(evalsDir, 
 
 try {
   // 1. The eval companies.
-  await withClient(ownerUrlFor(SHARED_DATABASE, false), async (client) => {
+  await withClient(ownerUrlFor(SHARED_DATABASE, "dev"), async (client) => {
     for (const company of Object.values(EVAL_COMPANIES)) {
       if (!company.enterprise) continue;
       await client.query(
@@ -63,7 +63,7 @@ try {
   });
   for (const policySet of SETS) {
     const { orgId } = EVAL_COMPANIES[policySet];
-    const target = await companyTarget(orgId, false);
+    const target = await companyTarget(orgId, "dev");
     const policies = await readPolicies(policySet);
     await withClient(target, async (client) => {
       await seedCompany(client, orgId);
@@ -78,7 +78,7 @@ try {
   const raw = new Map<string, PassageHit[]>();
   for (const policySet of SETS) {
     const { orgId } = EVAL_COMPANIES[policySet];
-    await withClient(await companyTarget(orgId, false), async (client) => {
+    await withClient(await companyTarget(orgId, "dev"), async (client) => {
       for (const [index, question] of set.questions.entries()) {
         if (question.company !== policySet) continue;
         await client.query("begin");

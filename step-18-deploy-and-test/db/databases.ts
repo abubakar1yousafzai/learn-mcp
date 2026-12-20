@@ -14,19 +14,23 @@
 // binding from this list, so a bad row can't send a company anywhere else.
 //
 // ownerEnv: the .env.migrate variables that hold this database's OWNER
-// connection string for the dev and production branches (scripts only; the
-// Worker never sees them).
+// connection string for the dev, staging (step 18) and production branches
+// (scripts only; the Worker never sees them).
 //
 // No imports, so Node can run the scripts that read it without a build step.
 
 export const DATABASES = {
   HYPERDRIVE: {
     tier: "shared",
-    ownerEnv: { dev: "OWNER_URL_DEV", prod: "OWNER_URL_PROD" },
+    ownerEnv: { dev: "OWNER_URL_DEV", staging: "OWNER_URL_STAGING", prod: "OWNER_URL_PROD" },
   },
   HYPERDRIVE_ENTERPRISE_1: {
     tier: "enterprise",
-    ownerEnv: { dev: "OWNER_URL_ENTERPRISE_1_DEV", prod: "OWNER_URL_ENTERPRISE_1_PROD" },
+    ownerEnv: {
+      dev: "OWNER_URL_ENTERPRISE_1_DEV",
+      staging: "OWNER_URL_ENTERPRISE_1_STAGING",
+      prod: "OWNER_URL_ENTERPRISE_1_PROD",
+    },
   },
 } as const;
 

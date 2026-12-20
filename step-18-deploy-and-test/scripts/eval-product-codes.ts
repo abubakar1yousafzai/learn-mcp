@@ -44,7 +44,7 @@ try {
   const vectors = await using.embed(set.questions.map((question) => question.question));
   const rows: string[] = [];
   const tally = { meaning: 0, words: 0, hybrid: 0 };
-  await withClient(ownerUrlFor(SHARED_DATABASE, false), async (client) => {
+  await withClient(ownerUrlFor(SHARED_DATABASE, "dev"), async (client) => {
     for (const [index, question] of set.questions.entries()) {
       await client.query("begin");
       try {

@@ -15,6 +15,20 @@ This server writes one structured JSON log line per request and per tool call. I
 
 Logs and traces are switched on in `cloudflare.config.ts` (`observability.logs` and `observability.traces`, both with a sampling rate of 1, so every request is kept). Lower the rates when traffic grows, because stored logs and traces count toward the account's observability usage.
 
+### Environments (step 18)
+
+The table above names production. Staging has the same signals under its own names, so first check which environment you are looking at:
+
+| | Production | Staging |
+| --- | --- | --- |
+| Worker (logs, traces, tail) | `learn-mcp-step-18` | `learn-mcp-step-18-staging` |
+| Queues | `learn-mcp-step-18-order-imports`, `-events` and their `-dlq` | `learn-mcp-step-18-staging-order-imports`, `-events` and their `-dlq` |
+| Workflow | `learn-mcp-step-18-sales-report` | `learn-mcp-step-18-staging-sales-report` |
+| Neon branches | `step-18` (shared and enterprise) | `step-18-staging` (shared and enterprise) |
+| Sign-in (D1) | `learn-mcp-step-18-auth` | `learn-mcp-step-18-staging-auth` |
+
+Dev runs only on your laptop (`npm run dev`): its logs are in that terminal, and it uses the `step-18-dev` branches.
+
 ## The two lines every call writes
 
 **`mcp_request`**: one per request to `/mcp` (src/index.ts).

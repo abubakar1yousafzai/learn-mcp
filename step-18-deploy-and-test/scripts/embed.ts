@@ -1,4 +1,5 @@
 // npm run embed -- <org id> <company-a|company-b>          dev branches
+// npm run embed -- <org id> <company-a|company-b> --staging   staging
 // npm run embed -- <org id> <company-a|company-b> --prod   production
 // npm run embed -- <org id> <company-a|company-b> --test   test embedder, no network
 //
@@ -34,20 +35,20 @@
 // dedicated database. Seed the company first (npm run db:seed), so it has
 // products to describe. Safe to run again: every run replaces what it loaded.
 import { companyTarget, embedder, isPolicySet, loadCompany, readPolicies, SETS, withClient } from "./policy-loader.ts";
-import { describe, isProd } from "./owner-url.ts";
+import { describe, targetOf } from "./owner-url.ts";
 
 const args = process.argv.slice(2);
 const [orgId = "", set = ""] = args.filter((arg) => !arg.startsWith("--"));
 if (orgId === "" || !isPolicySet(set)) {
-  console.error(`Usage: npm run embed -- <org id> <${SETS.join("|")}> [--prod] [--test]`);
+  console.error(`Usage: npm run embed -- <org id> <${SETS.join("|")}> [--staging | --prod] [--test]`);
   process.exit(1);
 }
-const prod = isProd(args);
+const env = targetOf(args);
 const using = embedder(args.includes("--test"));
 
 try {
   const policies = await readPolicies(set);
-  const target = await companyTarget(orgId, prod);
+  const target = await companyTarget(orgId, env);
   console.log(`Embedding policies "${set}" for company ${orgId} with ${using.model}, in ${describe(target)}`);
   const report = await withClient(target, (client) => loadCompany(client, orgId, policies, using));
   for (const document of policies.loaded) {

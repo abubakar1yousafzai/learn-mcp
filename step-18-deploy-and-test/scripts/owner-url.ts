@@ -6,13 +6,14 @@
 // --env-file-if-exists`, never in .dev.vars or .env, so the Worker never sees
 // them: the Worker connects as stockroom_app through Hyperdrive.
 //
-// Every database has a dev and a production string, named in
+// Every database has a dev, a staging and a production string, named in
 // db/databases.ts. The shared one:
-//   OWNER_URL_DEV   step-18-dev  (the default)
-//   OWNER_URL_PROD  step-18      (only with --prod, so production is never
-//                                 the branch you hit by accident)
-// and the same pair for each enterprise database, e.g.
-//   OWNER_URL_ENTERPRISE_1_DEV / OWNER_URL_ENTERPRISE_1_PROD
+//   OWNER_URL_DEV      step-18-dev      (the default)
+//   OWNER_URL_STAGING  step-18-staging  (only with --staging)
+//   OWNER_URL_PROD     step-18          (only with --prod, so production is
+//                                        never the branch you hit by accident)
+// and the same three for each enterprise database, e.g.
+//   OWNER_URL_ENTERPRISE_1_DEV / _STAGING / _PROD
 //
 // Use Neon's DIRECT string (no -pooler in the host): migrations run in
 // transactions and need a session of their own.
@@ -20,24 +21,41 @@ import { DATABASES, type DatabaseBinding, isDatabaseBinding, SHARED_DATABASE } f
 
 export type OwnerTarget = { database: DatabaseBinding; connectionString: string; label: string };
 
-export function isProd(args: string[]): boolean {
-  return args.includes("--prod");
+// Which environment's branches a script works on (step 18).
+export type Target = "dev" | "staging" | "prod";
+
+const BRANCH_LABEL: Record<Target, string> = {
+  dev: "step-18-dev",
+  staging: "step-18-staging",
+  prod: "step-18 (production)",
+};
+
+// --prod or --staging, never both: a run that names two environments stops
+// before it touches either.
+export function targetOf(args: string[]): Target {
+  const prod = args.includes("--prod");
+  const staging = args.includes("--staging");
+  if (prod && staging) {
+    console.error("Give --prod or --staging, not both.");
+    process.exit(1);
+  }
+  return prod ? "prod" : staging ? "staging" : "dev";
 }
 
 // The OWNER string for one database, or a clear exit if it isn't set.
-export function ownerUrlFor(database: DatabaseBinding, prod: boolean): OwnerTarget {
-  const name = DATABASES[database].ownerEnv[prod ? "prod" : "dev"];
+export function ownerUrlFor(database: DatabaseBinding, target: Target): OwnerTarget {
+  const name = DATABASES[database].ownerEnv[target];
   const connectionString = process.env[name];
   if (!connectionString) {
     console.error(`${name} is not set. Copy the ".env.migrate" part of .env.example to .env.migrate and fill it in.`);
     process.exit(1);
   }
-  return { database, connectionString, label: `${database} ${prod ? "step-18 (production)" : "step-18-dev"}` };
+  return { database, connectionString, label: `${database} ${BRANCH_LABEL[target]}` };
 }
 
 // The shared database: db:migrate's default and the home of the tenants table.
 export function ownerUrl(args: string[]): OwnerTarget {
-  return ownerUrlFor(SHARED_DATABASE, isProd(args));
+  return ownerUrlFor(SHARED_DATABASE, targetOf(args));
 }
 
 // `--db <BINDING>` picks one database; without it, the shared one.

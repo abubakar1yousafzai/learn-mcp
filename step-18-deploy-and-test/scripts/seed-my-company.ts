@@ -1,4 +1,5 @@
 // npm run db:seed -- <your company's org id>          dev branches
+// npm run db:seed -- <your company's org id> --staging   staging
 // npm run db:seed -- <your company's org id> --prod   production
 //
 // Copies the demo company's sales (loaded by migration 0004) into your own
@@ -22,15 +23,15 @@
 import { Client } from "pg";
 import { isDatabaseBinding, SHARED_DATABASE } from "../db/databases.ts";
 import { seedCompany } from "../db/seed.ts";
-import { describe, isProd, type OwnerTarget, ownerUrlFor } from "./owner-url.ts";
+import { describe, targetOf, type OwnerTarget, ownerUrlFor } from "./owner-url.ts";
 
 const args = process.argv.slice(2);
 const orgId = args.find((arg) => !arg.startsWith("--")) ?? "";
 if (orgId === "") {
-  console.error("Usage: npm run db:seed -- <org id> [--prod]   (your company's id from the organization table)");
+  console.error("Usage: npm run db:seed -- <org id> [--staging | --prod]   (your company's id from the organization table)");
   process.exit(1);
 }
-const prod = isProd(args);
+const env = targetOf(args);
 
 async function withClient<T>(target: OwnerTarget, work: (client: Client) => Promise<T>): Promise<T> {
   const client = new Client({ connectionString: target.connectionString });
@@ -45,7 +46,7 @@ async function withClient<T>(target: OwnerTarget, work: (client: Client) => Prom
 
 try {
   // Where does this company live?
-  const shared = ownerUrlFor(SHARED_DATABASE, prod);
+  const shared = ownerUrlFor(SHARED_DATABASE, env);
   const binding = await withClient(shared, async (client) => {
     const { rows } = await client.query<{ database_binding: string | null }>(
       "select database_binding from tenants where org_id = $1",
@@ -55,7 +56,7 @@ try {
   });
   if (!isDatabaseBinding(binding)) throw new Error(`The tenants row names ${binding}, which db/databases.ts doesn't list.`);
 
-  const target = binding === SHARED_DATABASE ? shared : ownerUrlFor(binding, prod);
+  const target = binding === SHARED_DATABASE ? shared : ownerUrlFor(binding, env);
   console.log(`Seeding company ${orgId} in ${describe(target)}`);
   const copied = await withClient(target, (client) => seedCompany(client, orgId));
   for (const [table, rows] of Object.entries(copied)) console.log(`  ${table.padEnd(12)} ${rows} row(s) copied`);

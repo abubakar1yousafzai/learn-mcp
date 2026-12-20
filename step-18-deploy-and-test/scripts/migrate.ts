@@ -1,7 +1,9 @@
 // npm run db:migrate                        the shared database, step-18-dev branch
+// npm run db:migrate -- --staging           the shared database, step-18-staging
 // npm run db:migrate -- --prod              the shared database, step-18 (production)
 // npm run db:migrate -- --db <BINDING>      one other database (see db/databases.ts)
 // npm run db:migrate:all                    EVERY tenant database, dev branches
+// npm run db:migrate:all -- --staging       EVERY tenant database, staging
 // npm run db:migrate:all -- --prod          EVERY tenant database, production
 //
 // Applies the numbered files in db/migrations/ in order, as the owner role,
@@ -20,10 +22,10 @@ import { Client } from "pg";
 import { DATABASES, type DatabaseBinding, SHARED_DATABASE } from "../db/databases.ts";
 import { migrate } from "../db/migrate.ts";
 import { readMigrationFiles } from "../db/read-migrations.ts";
-import { databaseArg, describe, isProd, type OwnerTarget, ownerUrlFor } from "./owner-url.ts";
+import { databaseArg, describe, targetOf, type OwnerTarget, ownerUrlFor } from "./owner-url.ts";
 
 const args = process.argv.slice(2);
-const prod = isProd(args);
+const env = targetOf(args);
 const all = args.includes("--all");
 
 // Shared first: it holds the tenants table the Worker reads on every request.
@@ -33,7 +35,7 @@ const databases: DatabaseBinding[] = all
 
 // Read every string before touching any database, so a missing one stops the
 // run before anything has changed, not halfway through.
-const targets = databases.map((database) => ownerUrlFor(database, prod));
+const targets = databases.map((database) => ownerUrlFor(database, env));
 const files = await readMigrationFiles();
 const latest = files.map((file) => file.name).sort().at(-1) ?? "(none)";
 

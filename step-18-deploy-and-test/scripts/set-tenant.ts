@@ -1,6 +1,6 @@
 // npm run db:tenant -- <org id>                                   show where it lives
-// npm run db:tenant -- <org id> enterprise --db <BINDING> [--prod]  give it its own database
-// npm run db:tenant -- <org id> shared [--prod]                     back to the shared tables
+// npm run db:tenant -- <org id> enterprise --db <BINDING> [--staging | --prod]  give it its own database
+// npm run db:tenant -- <org id> shared [--staging | --prod]                     back to the shared tables
 //
 // Writes the company's row in the tenants table (migration 0007), in the
 // shared database, as the owner. This is an operator's job: no tool can do
@@ -12,15 +12,15 @@
 // from the company's view. Set the tier first, then seed (npm run db:seed).
 import { Client } from "pg";
 import { DATABASES, type DatabaseBinding, isDatabaseBinding, SHARED_DATABASE } from "../db/databases.ts";
-import { databaseArg, describe, isProd, type OwnerTarget, ownerUrlFor } from "./owner-url.ts";
+import { databaseArg, describe, targetOf, type OwnerTarget, ownerUrlFor } from "./owner-url.ts";
 
 const args = process.argv.slice(2);
 const [orgId = "", tier] = args.filter((arg, i) => !arg.startsWith("--") && args[i - 1] !== "--db");
 if (orgId === "" || (tier !== undefined && tier !== "shared" && tier !== "enterprise")) {
-  console.error("Usage: npm run db:tenant -- <org id> [shared | enterprise --db <BINDING>] [--prod]");
+  console.error("Usage: npm run db:tenant -- <org id> [shared | enterprise --db <BINDING>] [--staging | --prod]");
   process.exit(1);
 }
-const prod = isProd(args);
+const env = targetOf(args);
 
 async function withClient<T>(target: OwnerTarget, work: (client: Client) => Promise<T>): Promise<T> {
   const client = new Client({ connectionString: target.connectionString });
@@ -35,14 +35,14 @@ async function withClient<T>(target: OwnerTarget, work: (client: Client) => Prom
 
 // How many orders the company has in one database (the owner sees all rows).
 async function ordersIn(database: DatabaseBinding): Promise<number> {
-  return withClient(ownerUrlFor(database, prod), async (client) => {
+  return withClient(ownerUrlFor(database, env), async (client) => {
     const { rows } = await client.query<{ n: number }>("select count(*)::int as n from orders where org_id = $1", [orgId]);
     return rows[0]?.n ?? 0;
   });
 }
 
 try {
-  const shared = ownerUrlFor(SHARED_DATABASE, prod);
+  const shared = ownerUrlFor(SHARED_DATABASE, env);
   const current = await withClient(shared, async (client) => {
     const { rows } = await client.query<{ tier: string; database_binding: string | null }>(
       "select tier, database_binding from tenants where org_id = $1",
