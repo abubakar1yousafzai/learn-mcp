@@ -11,16 +11,16 @@
 # It fails the build if found-in-the-top-three or correct abstentions drop
 # below evals/retrieval-baseline.json.
 #
-# The tests make their own throwaway Neon branches, so CI needs three
-# repository secrets (Settings, Secrets and variables, Actions):
-#   NEON_API_KEY                 a Neon API key
-#   NEON_PROJECT_ID_STEP_13      the shared project's id from step 13 on (a new
-#                                Neon project: the first one ran out of branches)
-#   NEON_ENTERPRISE_PROJECT_ID_STEP_14
-#                                the enterprise company's project's id from
-#                                step 14 on (a new Neon project: the first one
-#                                ran out of branches)
-# The same values as your local .env.test. Never your connection strings.
+# The database: a Postgres 17 with pgvector in a service container on the
+# runner, not Neon. test/global-setup.ts sees TEST_POSTGRES_URL and makes the
+# shared and enterprise test databases there, with the same roles as Neon
+# (neondb_owner, stockroom_app), then drops them. Every test still runs
+# against real Postgres, but no query crosses the internet, so a dropped Neon
+# connection can't time a run out, and CI needs no secrets at all.
+# Local runs (npm test) still make Neon branches from .env.test, and the
+# deployed server is checked against Neon itself.
+# The superuser password below belongs to a container that lives only for
+# this job, so it is not a secret.
 name: step-17 tests
 
 on:
@@ -40,7 +40,7 @@ on:
 permissions:
   contents: read
 
-# One run at a time per branch: each run makes Neon branches.
+# One run at a time per branch: a newer push makes an older run pointless.
 concurrency:
   group: step-17-tests-${{ github.ref }}
   cancel-in-progress: true
@@ -63,16 +63,25 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
-    # A GitHub runner has 2 CPUs, so the suite takes 2 to 3 times as long
-    # as on a laptop (about 9 minutes there).
     timeout-minutes: 60
     defaults:
       run:
         working-directory: step-17-testing-and-observability
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        # Wait until Postgres accepts connections before the steps start.
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
-      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
-      NEON_PROJECT_ID: ${{ secrets.NEON_PROJECT_ID_STEP_13 }}
-      NEON_ENTERPRISE_PROJECT_ID: ${{ secrets.NEON_ENTERPRISE_PROJECT_ID_STEP_14 }}
+      TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v5
 

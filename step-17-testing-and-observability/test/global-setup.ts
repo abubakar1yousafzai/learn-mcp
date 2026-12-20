@@ -21,6 +21,13 @@ import { readMigrationFiles } from "../db/read-migrations.ts";
 //
 // Each branch is made from its project's default branch, which must stay
 // empty, so every run also proves the migrations work on a fresh database.
+//
+// CI takes a second road (step 17): when TEST_POSTGRES_URL is set (a
+// superuser on a throwaway Postgres, the CI job's service container), the
+// two databases are made on that server instead of as Neon branches. Every
+// test still runs against real Postgres with pgvector, but no query crosses
+// the internet, so a dropped Neon connection can't fail a CI run, and CI
+// needs no Neon secrets. Local runs keep using Neon branches.
 
 declare module "vitest" {
   export interface ProvidedContext {
@@ -50,17 +57,39 @@ export default async function setup(project: TestProject): Promise<() => Promise
   // The API key and project ids live in .env.test (git-ignored), never in
   // .dev.vars, so the API key is never a binding of the Worker.
   if (existsSync(".env.test")) process.loadEnvFile(".env.test");
+  const files = await readMigrationFiles();
+  const local = process.env.TEST_POSTGRES_URL;
+  const { shared, enterprise, teardown } = local ? await localDatabases(local, files) : await neonDatabases(files);
+
+  // The Vitest plugin insists on a local string for every Hyperdrive binding when it
+  // reads cloudflare.config.ts for the tests; vitest.config.ts passes the same ones.
+  process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE = shared.connectorUrl;
+  process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE_1 = enterprise.connectorUrl;
+  project.provide("testConnectorUrl", shared.connectorUrl);
+  project.provide("testOwnerUrl", shared.ownerUrl);
+  project.provide("testEnterpriseConnectorUrl", enterprise.connectorUrl);
+  project.provide("testEnterpriseOwnerUrl", enterprise.ownerUrl);
+  project.provide("migrationNames", files.map((file) => file.name));
+  project.provide("testConfirmationKey", randomBytes(32).toString("base64"));
+
+  return teardown;
+}
+
+type TestDatabase = { connectorUrl: string; ownerUrl: string; teardown: () => Promise<void> };
+type TestDatabases = { shared: TestDatabase; enterprise: TestDatabase; teardown: () => Promise<void> };
+
+// The usual road: one Neon branch in each project, made at the same time.
+async function neonDatabases(files: Awaited<ReturnType<typeof readMigrationFiles>>): Promise<TestDatabases> {
   const apiKey = process.env.NEON_API_KEY;
   const projectId = process.env.NEON_PROJECT_ID;
   const enterpriseProjectId = process.env.NEON_ENTERPRISE_PROJECT_ID;
   if (!apiKey || !projectId || !enterpriseProjectId) {
     throw new Error(
       "The tests need their own Neon branches. Copy the .env.test part of .env.example to .env.test and fill in " +
-        "NEON_API_KEY, NEON_PROJECT_ID and NEON_ENTERPRISE_PROJECT_ID.",
+        "NEON_API_KEY, NEON_PROJECT_ID and NEON_ENTERPRISE_PROJECT_ID (or set TEST_POSTGRES_URL to a throwaway Postgres).",
     );
   }
 
-  const files = await readMigrationFiles();
   const results = await Promise.allSettled([
     testDatabase(apiKey, projectId, files),
     testDatabase(apiKey, enterpriseProjectId, files),
@@ -78,22 +107,93 @@ export default async function setup(project: TestProject): Promise<() => Promise
     TestDatabase,
     TestDatabase,
   ];
-
-  // The Vitest plugin insists on a local string for every Hyperdrive binding when it
-  // reads cloudflare.config.ts for the tests; vitest.config.ts passes the same ones.
-  process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE = shared.connectorUrl;
-  process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE_1 = enterprise.connectorUrl;
-  project.provide("testConnectorUrl", shared.connectorUrl);
-  project.provide("testOwnerUrl", shared.ownerUrl);
-  project.provide("testEnterpriseConnectorUrl", enterprise.connectorUrl);
-  project.provide("testEnterpriseOwnerUrl", enterprise.ownerUrl);
-  project.provide("migrationNames", files.map((file) => file.name));
-  project.provide("testConfirmationKey", randomBytes(32).toString("base64"));
-
-  return teardown;
+  return { shared, enterprise, teardown };
 }
 
-type TestDatabase = { connectorUrl: string; ownerUrl: string; teardown: () => Promise<void> };
+// The CI road: two fresh databases on a throwaway Postgres server, reached
+// as a superuser through TEST_POSTGRES_URL. The roles copy Neon's, so the
+// tests see what production sees:
+//   neondb_owner   owns each database, runs the migrations, has BYPASSRLS
+//                  (on Neon it gets that from neon_superuser) and CREATEROLE
+//                  (migration 0005 makes the connector role);
+//   stockroom_app  made by migration 0005, the Worker's role.
+// Roles belong to the whole server, not to one database, so the two
+// databases are migrated one after the other (0005 must not run twice at
+// once) and share one random password per role.
+async function localDatabases(
+  superuserUrl: string,
+  files: Awaited<ReturnType<typeof readMigrationFiles>>,
+): Promise<TestDatabases> {
+  const ownerPassword = Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString("base64url");
+  const connectorPassword = Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString("base64url");
+  const stamp = new Date().toISOString().replace(/\D/g, "").slice(0, 14);
+  const names = [`test_shared_${stamp}`, `test_enterprise_${stamp}`] as const;
+
+  const urlFor = (user: string, password: string, database: string) => {
+    const url = new URL(superuserUrl);
+    url.username = user;
+    url.password = password;
+    url.pathname = `/${database}`;
+    return url.toString();
+  };
+  const asSuperuser = async <T>(database: string, work: (client: Client) => Promise<T>): Promise<T> => {
+    const url = new URL(superuserUrl);
+    url.pathname = `/${database}`;
+    const client = new Client({ connectionString: url.toString() });
+    await client.connect();
+    try {
+      return await work(client);
+    } finally {
+      await client.end();
+    }
+  };
+
+  const made: string[] = [];
+  const teardown = async () => {
+    await asSuperuser("postgres", async (client) => {
+      for (const name of made) await client.query(`drop database if exists ${name} with (force)`);
+    });
+  };
+
+  try {
+    // The literals are safe: the names are built above from digits, and the
+    // passwords are base64url. CREATE ROLE and ALTER ROLE take no parameters.
+    await asSuperuser("postgres", async (client) => {
+      const { rowCount } = await client.query("select 1 from pg_roles where rolname = 'neondb_owner'");
+      if (rowCount === 0) await client.query("create role neondb_owner login createrole bypassrls");
+      await client.query(`alter role neondb_owner with password '${ownerPassword}'`);
+      for (const name of names) {
+        await client.query(`create database ${name} owner neondb_owner`);
+        made.push(name);
+      }
+    });
+
+    for (const name of names) {
+      // pgvector is a trusted extension, but making it as the superuser keeps
+      // this from depending on that; migration 0010 then finds it there.
+      await asSuperuser(name, (client) => client.query("create extension if not exists vector"));
+      const owner = new Client({ connectionString: urlFor("neondb_owner", ownerPassword, name) });
+      await owner.connect();
+      try {
+        await migrate(owner, files);
+      } finally {
+        await owner.end();
+      }
+    }
+
+    await asSuperuser("postgres", (client) => client.query(`alter role stockroom_app with password '${connectorPassword}'`));
+  } catch (error) {
+    await teardown();
+    throw error;
+  }
+
+  const database = (name: string): TestDatabase => ({
+    connectorUrl: urlFor("stockroom_app", connectorPassword, name),
+    ownerUrl: urlFor("neondb_owner", ownerPassword, name),
+    teardown: async () => {},
+  });
+  return { shared: database(names[0]), enterprise: database(names[1]), teardown };
+}
 
 // One project's branch for this run: made, migrated, given a connector
 // password. Deleted again if anything here fails.
