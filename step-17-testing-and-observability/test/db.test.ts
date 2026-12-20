@@ -13,7 +13,10 @@ import { withOwnerDb } from "./owner-db";
 describe("the Worker reaches Neon", () => {
   it("connects with pg and runs a query", async () => {
     const row = await withDb("HYPERDRIVE", async (db) => (await db.query("select current_database() as name, 1 + 1 as two")).rows[0]);
-    expect(row).toEqual({ name: "neondb", two: 2 });
+    // The database this run made: "neondb" on a Neon branch, a test_shared_*
+    // database on CI's Postgres container (test/global-setup.ts).
+    const expected = new URL(inject("testConnectorUrl")).pathname.slice(1);
+    expect(row).toEqual({ name: expected, two: 2 });
   });
 
   it("connects as the connector role, never the owner", async () => {
