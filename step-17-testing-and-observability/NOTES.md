@@ -80,6 +80,8 @@ What I learned from it:
 - `architecture`: `bash scripts/check-architecture.sh`. It needs no install and no secrets, so a crossed boundary fails in seconds even if the long test job fails.
 - `test`: the typecheck, the widget build, the retrieval question set, then every other test.
 
+At first the test job made two Neon branches per run, like local runs, and took about 45 minutes, often failing on a dropped Neon connection. I saw another learner's CI run every test against a Postgres container on the runner, so I moved ours to the same: a `pgvector/pgvector:pg17` service container, and a second road in `test/global-setup.ts` that makes the shared and enterprise test databases there (with Neon's role names) when `TEST_POSTGRES_URL` is set. Every test still runs, against real Postgres, but nothing crosses the internet and CI needs no Neon secrets. Local runs still use Neon branches. The first run failed only `db.test.ts`, which expected the database to be named `neondb`; it now expects the run's own database. After that: 739 / 739 in under 3 minutes.
+
 ### Before the deploy
 
 - Full suite: 740 / 742 pass (60 files). The 2 failures came at the moment Neon dropped the connection ("socket has been closed"). Rerunning the two files gave 19 / 20, with a different test hit by the same drop, and that test then passed alone.
@@ -124,7 +126,7 @@ Most of each request is opening a connection to Neon, about one second each time
 - `chatgpt.png`: a ChatGPT chat calling the server.
 - `evals-results.png`: the totals and misses in `evals/results.md`.
 - `trace.png`: a trace of an `answer_business_question` call in the Cloudflare dashboard, with the `tool`, `db HYPERDRIVE` and `db connect` spans.
-- Still to add after the push: passing CI.
+- `ci.png`: the passing CI run, `architecture` (7 s) and `test` (2 min 56 s): retrieval set 3 / 3, then 739 / 739 tests in 59 files.
 
 ## Reflection
 
