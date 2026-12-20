@@ -29,7 +29,11 @@ export default defineConfig({
     name: "learn-mcp-step-18",
     // The day this step was created, in UTC. No nodejs_compat flag: Node.js
     // compatibility is on by default for dates from 2026-08-04.
-    compatibilityDate: "2026-12-20",
+    // Step 18 was created on 2026-12-20, but the workerd binary pinned in
+    // package-lock.json (1.20261203.1, used by the tests and cf dev) supports
+    // dates only up to 2026-12-17, so a later date fails the test runtime.
+    // Move it forward when the pinned packages are updated.
+    compatibilityDate: "2026-12-17",
     entrypoint,
     // Step 17: Workers Logs and traces (OBSERVABILITY.md). Every request is
     // logged and traced while Stockroom is small; lower the sampling rates
