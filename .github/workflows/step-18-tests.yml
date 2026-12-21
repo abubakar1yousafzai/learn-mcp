@@ -1,7 +1,10 @@
 # Step 18 in CI, on every push to any branch (and on pull requests):
 # - build: after the checks, `cf build` once per mode (staging, production),
-#   kept as artifacts; deploy-staging (push to main) and deploy-production
-#   (started by hand) upload those builds with `cf deploy --prebuilt`.
+#   kept as artifacts.
+# - on main: deploy-staging uploads the staging build with
+#   `cf deploy --prebuilt`, evals runs the tool-choice eval on staging and
+#   blocks a drop, and deploy-production waits for a reviewer's approval,
+#   then uploads the production build.
 # - architecture: scripts/check-architecture.sh (ARCHITECTURE.md). Its own
 #   job, with no secrets and no install, so a change that crosses a boundary
 #   fails in seconds, even when the long test job fails or times out.
@@ -159,10 +162,16 @@ jobs:
   # fails for a missing login. The Worker's own secrets (BETTER_AUTH_SECRET,
   # CONFIRMATION_HMAC_KEY) are never in CI: they already live in each Worker.
   #
+  # The release path on main (a push, or Run workflow on main):
+  #   checks and build -> deploy-staging -> evals (gate) -> deploy-production
+  # deploy-production waits for a person to approve it in the "production"
+  # environment (Settings, Environments, production, Required reviewers), and
+  # it starts only if the eval gate passed.
+  #
   # Staging: every push to main, after the checks and the build.
   deploy-staging:
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID != ''
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: staging
@@ -197,13 +206,81 @@ jobs:
       - name: Deploy the staging build
         run: npm run deploy:prebuilt:staging -- --message "CI ${{ github.sha }}"
 
-  # Production: only when started by hand (Actions, step-18 tests, Run
-  # workflow, on main), and through the "production" environment, so its
-  # protection rules (required reviewers) apply. Step 18's next prompt adds
-  # the staging eval gate before it.
+  # The eval gate, on the staging that was just deployed: the step 17
+  # tool-choice eval through the Claude API (npm run evals:gate). If a part's
+  # pass rate drops below evals/tool-choice-baseline.json, this job fails and
+  # deploy-production never starts.
+  #
+  # Without the ANTHROPIC_API_KEY secret (no API credits) the API eval can't
+  # run. The job then passes with a notice in the run summary, and the release
+  # rests on the manual 30-prompt pass in claude.ai and ChatGPT recorded in
+  # evals/results.md, which the approver checks before approving production
+  # (docs/quratulain-zero-cost-ai-workflow.md). With the key, a missing
+  # EVAL_MCP_TOKEN or any other error fails the job: only a missing key skips.
+  evals:
+    needs: deploy-staging
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: step-18-deploy-and-test
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      # An access token for a TEST user of a TEST company on staging. Access
+      # tokens expire, so refresh this secret before a release.
+      EVAL_MCP_TOKEN: ${{ secrets.EVAL_MCP_TOKEN }}
+      EVAL_MCP_URL: https://learn-mcp-step-18-staging.fde-bootcamp-1-2.workers.dev/mcp
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Tool-choice eval on staging (blocks the release on a drop)
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            {
+              echo "### Eval gate: API eval not run"
+              echo ""
+              echo "No ANTHROPIC_API_KEY secret, so the Claude API eval did not run and nothing was spent."
+              echo "Before approving production, check that the manual 30-prompt pass on staging is recorded in"
+              echo "\`step-18-deploy-and-test/evals/results.md\` for this release and did not drop."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning title=Eval gate::No ANTHROPIC_API_KEY: API eval not run. Check the manual pass in evals/results.md before approving production."
+            exit 0
+          fi
+          npm run evals:gate
+          {
+            echo "### Eval gate: passed"
+            echo ""
+            echo '```json'
+            cat evals/api-summary.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-results
+          path: |
+            step-18-deploy-and-test/evals/api-results.md
+            step-18-deploy-and-test/evals/api-summary.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # Production: after the eval gate, and only once a reviewer approves it in
+  # the "production" environment. It deploys the production build made from
+  # the same commit, never a new one.
   deploy-production:
-    needs: build
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID != ''
+    needs: [build, evals]
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: production

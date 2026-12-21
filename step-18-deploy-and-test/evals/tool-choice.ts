@@ -46,3 +46,35 @@ export function judge(c: EvalCase, chosen: { name: string; input: Record<string,
   }
   return { verdict: "pass", detail: "" };
 }
+
+// ---- The release gate (step 18) ---------------------------------------------
+// evals/tool-choice-baseline.json holds, per model, how many cases must pass
+// in each part (pass or also_ok both count, as the eval set says). CI runs
+// `npm run evals -- --gate` against staging before the production approval,
+// and a part below its baseline blocks the release.
+export const toolChoiceBaselineSchema = z.record(
+  z.string(),
+  z.strictObject({
+    choice: z.number().int().min(0),
+    connector: z.number().int().min(0),
+  }),
+);
+export type ToolChoiceBaseline = z.infer<typeof toolChoiceBaselineSchema>[string];
+
+export type PartScore = { passed: number; total: number };
+
+// Cases that count as passed: the right tool, or an accepted second-best one.
+export function partScore(verdicts: Verdict[]): PartScore {
+  return { passed: verdicts.filter((v) => v === "pass" || v === "also_ok").length, total: verdicts.length };
+}
+
+// The parts that dropped below the baseline, in words; empty means release.
+// A part that did not run (total 0) is not judged.
+export function toolChoiceRegressions(result: { choice: PartScore; connector: PartScore }, baseline: ToolChoiceBaseline): string[] {
+  const out: string[] = [];
+  for (const part of ["choice", "connector"] as const) {
+    const { passed, total } = result[part];
+    if (total > 0 && passed < baseline[part]) out.push(`${part}: ${passed} of ${total} passed, the baseline is ${baseline[part]}`);
+  }
+  return out;
+}

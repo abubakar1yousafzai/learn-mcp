@@ -25,11 +25,28 @@
 //                      staging (sign in with the MCP Inspector and copy it)
 //   EVAL_MODEL         optional, default claude-sonnet-5-5
 //
-// Without ANTHROPIC_API_KEY it stops before any request and costs nothing.
-// The free check of the eval set itself is test/eval-set.test.ts (in CI).
+// Without ANTHROPIC_API_KEY it stops before any request and costs nothing
+// (exit code 2). The free check of the eval set itself is
+// test/eval-set.test.ts (in CI).
+//
+// Step 18, the release gate: `npm run evals -- --gate` also compares each
+// part with evals/tool-choice-baseline.json (cases that must pass, per
+// model) and exits 1 if a part dropped below it, which blocks the production
+// deploy in CI. Every run writes evals/api-summary.json. The first baseline
+// (choice 25, connector 11) is step 17's first-try manual pass in claude.ai;
+// replace it with the numbers of the first real API run you accept.
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type EvalCase, evalSetSchema, judge, type Verdict } from "./tool-choice.ts";
+import {
+  type EvalCase,
+  evalSetSchema,
+  judge,
+  type PartScore,
+  partScore,
+  toolChoiceBaselineSchema,
+  toolChoiceRegressions,
+  type Verdict,
+} from "./tool-choice.ts";
 
 const API = "https://api.anthropic.com/v1/messages";
 const API_VERSION = "2026-10-21";
@@ -183,10 +200,36 @@ async function main() {
     `Written by npm run evals on ${new Date().toISOString()}, model ${model}, ${tools.length} tools from staging's tools/list.`,
     "",
   ];
-  if (!onlyConnector) parts.push(table("Part 1: choice only (nothing ran)", await choiceOnly(set.cases, tools, model, set.today)));
-  if (!onlyChoice) parts.push(table("Part 2: connector run (read-only tools ran on staging; no widgets)", await connectorRun(set.cases, tools, model, set.today, url, token)));
+  const choiceRows = onlyConnector ? [] : await choiceOnly(set.cases, tools, model, set.today);
+  const connectorRows = onlyChoice ? [] : await connectorRun(set.cases, tools, model, set.today, url, token);
+  if (!onlyConnector) parts.push(table("Part 1: choice only (nothing ran)", choiceRows));
+  if (!onlyChoice) parts.push(table("Part 2: connector run (read-only tools ran on staging; no widgets)", connectorRows));
   await writeFile(join(here, "api-results.md"), parts.join("\n"));
   console.log("Results written to evals/api-results.md");
+
+  // Step 18: the numbers the release gate reads, also kept as a CI artifact.
+  const result: { choice: PartScore; connector: PartScore } = {
+    choice: partScore(choiceRows.map((r) => r.verdict)),
+    connector: partScore(connectorRows.map((r) => r.verdict)),
+  };
+  await writeFile(join(here, "api-summary.json"), `${JSON.stringify({ model, tools: tools.length, ...result }, null, 2)}\n`);
+  console.log(`choice ${result.choice.passed}/${result.choice.total}, connector ${result.connector.passed}/${result.connector.total}`);
+
+  if (process.argv.includes("--gate")) {
+    const baselines = toolChoiceBaselineSchema.parse(JSON.parse(await readFile(join(here, "tool-choice-baseline.json"), "utf8")));
+    const baseline = baselines[model];
+    if (!baseline) {
+      // No baseline for this model: nothing to compare with, so no release.
+      console.error(`No baseline for ${model} in evals/tool-choice-baseline.json: the release is blocked.`);
+      process.exit(1);
+    }
+    const dropped = toolChoiceRegressions(result, baseline);
+    if (dropped.length > 0) {
+      console.error(`The pass rate dropped, so the release is blocked:\n  ${dropped.join("\n  ")}`);
+      process.exit(1);
+    }
+    console.log("Gate passed: no part dropped below its baseline.");
+  }
 }
 
 await main();

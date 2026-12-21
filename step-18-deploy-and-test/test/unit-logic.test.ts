@@ -5,6 +5,8 @@ import { computeTotals, monthsBetween, summarize } from "../src/reports/totals";
 import { REPORT_PAGE_SIZE, type ReportSummary } from "../src/schemas/report-status";
 import type { OrderLine } from "../src/schemas/reports";
 import { formatCount, formatMoney } from "../widgets/src/shared/format";
+import baselineText from "../evals/tool-choice-baseline.json?raw";
+import { partScore, toolChoiceBaselineSchema, toolChoiceRegressions } from "../evals/tool-choice";
 
 // Step 17: unit tests for the server's pure logic. No database, no network,
 // no sign-in: each function is called directly with the exact input that
@@ -207,5 +209,36 @@ describe("widgets: number formats", () => {
   it("counts are whole numbers with grouping", () => {
     expect(formatCount(1234.6)).toBe("1,235");
     expect(formatCount(7)).toBe("7");
+  });
+});
+
+// Step 18: the release gate that CI runs on staging before the production
+// approval (npm run evals -- --gate).
+describe("evals: the tool-choice release gate", () => {
+  const baseline = { choice: 25, connector: 11 };
+
+  it("counts pass and also_ok as passed, and nothing else", () => {
+    expect(partScore(["pass", "also_ok", "wrong_tool", "wrong_args", "no_tool"])).toEqual({ passed: 2, total: 5 });
+  });
+
+  it("releases at the baseline and above", () => {
+    expect(toolChoiceRegressions({ choice: { passed: 25, total: 30 }, connector: { passed: 11, total: 11 } }, baseline)).toEqual([]);
+    expect(toolChoiceRegressions({ choice: { passed: 30, total: 30 }, connector: { passed: 11, total: 11 } }, baseline)).toEqual([]);
+  });
+
+  it("blocks when one case fewer passes in either part", () => {
+    expect(toolChoiceRegressions({ choice: { passed: 24, total: 30 }, connector: { passed: 11, total: 11 } }, baseline)).toEqual([
+      "choice: 24 of 30 passed, the baseline is 25",
+    ]);
+    expect(toolChoiceRegressions({ choice: { passed: 25, total: 30 }, connector: { passed: 10, total: 11 } }, baseline)).toHaveLength(1);
+  });
+
+  it("does not judge a part that did not run", () => {
+    expect(toolChoiceRegressions({ choice: { passed: 25, total: 30 }, connector: { passed: 0, total: 0 } }, baseline)).toEqual([]);
+  });
+
+  it("the committed baseline file parses and names the default model", () => {
+    const parsed = toolChoiceBaselineSchema.parse(JSON.parse(baselineText));
+    expect(parsed["claude-sonnet-5-5"]).toBeDefined();
   });
 });
