@@ -29,6 +29,7 @@
     "evals": "node --env-file-if-exists=.dev.vars evals/run-evals.ts",
     "evals:gate": "node --env-file-if-exists=.dev.vars evals/run-evals.ts --gate",
     "evals:check": "vitest run test/eval-set.test.ts",
+    "verify:oracle": "node --env-file-if-exists=.env.verify verification/compare.ts",
     "check:architecture": "bash scripts/check-architecture.sh",
     "auth:generate": "auth generate --config auth.config.ts --output schema/better-auth.sql --yes"
   },

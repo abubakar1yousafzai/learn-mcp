@@ -73,3 +73,18 @@ Claude creates (each command approved): staging D1 + migrations, KV, 4 queues, t
 ## Later: adding a custom domain
 
 - `domains` stays empty in production for the bootcamp. If the user buys a domain and adds it to the second Cloudflare account: set `domains: ["mcp.<domain>"]` and `BETTER_AUTH_URL` to it in the production entry, redeploy, and reconnect Claude and ChatGPT (tokens are issued for the old URL, so they stop working).
+
+## Revision 1 (approved by the owner on 2026-12-21): verification before the first release
+
+**Why the work departs from the plan.** Step 18's prompt 6 (as updated in the bootcamp on 2026-12-18) adds a release gate: before production, *rerun* the oracle comparison and the browser check on staging and update `VERIFICATION.md` for the commit being released ([agentic-app-verification](../docs/agentic-app-verification.md)). This fork's step 17 was finished before that guide existed, so there is no `VERIFICATION.md`, no `verification/oracle.md` and no browser check to rerun. Staging also has no users or data yet. The gate can't be met without building them, and none of this is in the approved plan.
+
+**What would be added (nothing else changes; no server code):**
+
+1. **Staging test data.** You sign up test users on the staging URL: Company A (admin, member) and Company B (admin). Then Claude runs, with `--staging`: `db:tenant` if needed, `db:seed` and `embed` for both companies. Test users and test companies only, no copy of production.
+2. **`verification/oracle.md`** (level 4). Claude suggests at least ten questions (a money total, a top-N, a date edge, an empty result, a cross-tenant request). **You** choose the cases and the match rule, and work out every answer with your own SQL on `step-18-staging` or a spreadsheet of the seed rows. Claude computes no oracle answer.
+3. **`verification/compare.ts`** and an npm script `verify:oracle`: calls the tools over MCP on staging as the test users and compares each structured result with the oracle. It reads the test users' access tokens from a git-ignored file (`.env.verify`), never committed.
+4. **Browser check** (level 3). You choose the driver (Claude in Chrome, Chrome DevTools for agents, or Playwright) and say why. You sign in yourself; Claude never types a password. It records the figures each widget shows, console errors and screenshots in `verification/browser/`. Mismatches are listed and nothing is changed until you decide whether the oracle or the code is wrong.
+5. **`VERIFICATION.md`**: the four-level table for the commit being released, what failed and what was changed, and what this does not prove.
+6. **`CHANGELOG.md`** (from `RELEASE.md`) and `"version"` in `package.json` for this first release.
+
+**Order after approval:** approve `REVIEW.md` and this revision, then 1 to 5, then the `REVIEW.md` review of this release, fixes and reruns, then production approval in CI, then the practice rollback (on **staging** first, so customers are not affected; a production rollback only if you ask).
