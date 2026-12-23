@@ -24,6 +24,7 @@
     "eval:product-codes": "node --env-file-if-exists=.env.migrate --env-file-if-exists=.env.ai scripts/eval-product-codes.ts",
     "evals": "node --env-file-if-exists=.dev.vars evals/run-evals.ts",
     "evals:gate": "node --env-file-if-exists=.dev.vars evals/run-evals.ts --gate",
+    "evals:dashboard": "node evals/run-dashboard.ts",
     "evals:check": "vitest run test/eval-set.test.ts",
     "check:architecture": "bash scripts/check-architecture.sh",
     "auth:generate": "auth generate --config auth.config.ts --output schema/better-auth.sql --yes"

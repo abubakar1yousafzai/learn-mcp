@@ -1,6 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { type EvalCase, evalSetSchema, judge } from "../evals/tool-choice";
 import evalSetText from "../evals/tool-choice.json?raw";
+import { dashboardSetSchema } from "../evals/dashboard";
+import dashboardSetText from "../evals/dashboard.json?raw";
 import { signUpAndGetToken, type TestUser } from "./auth-helpers";
 import { mcpRequest } from "./mcp-call";
 
@@ -104,6 +106,14 @@ describe("the eval set against the server's tools/list", () => {
     for (const c of cases) {
       const page = tools.get(c.tool)!._meta?.ui?.resourceUri ?? null;
       expect(c.widget, `case ${c.id}: ${c.tool}`).toBe(page);
+    }
+  });
+
+  it("the dashboard eval (step 19) expects real tools and the pages they really show", () => {
+    for (const c of dashboardSetSchema.parse(JSON.parse(dashboardSetText)).cases) {
+      for (const name of [...c.tools, ...c.also_ok]) expect(tools.has(name), `dashboard case ${c.id}: no tool ${name}`).toBe(true);
+      const pages = c.tools.flatMap((name) => tools.get(name)!._meta?.ui?.resourceUri ?? []);
+      expect(c.widgets, `dashboard case ${c.id}`).toEqual(pages);
     }
   });
 

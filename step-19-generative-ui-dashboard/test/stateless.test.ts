@@ -81,6 +81,7 @@ describe("tool contract", () => {
       "open_order_form",
       "remove_member",
       "search_sales_policy",
+      "show_dashboard",
       "submit_draft",
       "update_company_playbook",
       "update_company_settings",
