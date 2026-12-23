@@ -26,13 +26,13 @@ const inputSchema = z.object({
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-function summaryLine(s: ImportSummary): string {
+export function importLine(s: ImportSummary): string {
   const state = s.finished ? `${s.status}` : `${s.status}, ${plural(s.rows_waiting, "row")} still waiting`;
   return `${s.import_id} (${state}): ${s.rows_saved} of ${s.total_rows} saved, ${s.rows_failed} failed.`;
 }
 
 function statusText(s: ImportStatus): string {
-  const lines = [`Import ${summaryLine(s)}`];
+  const lines = [`Import ${importLine(s)}`];
   if (s.reason) lines.push(`Stopped: ${s.reason}`);
   if (!s.finished) lines.push("Still running: check again in a little while.");
   if (s.failed_rows.length > 0) {
@@ -57,7 +57,7 @@ export function registerGetImportStatus(server: McpServer): void {
         "it is finished. Give the import_id it returned; without one, it lists the user's " +
         `${STATUS_LIMITS.recent} latest imports. Only the user's own imports. While an import is queued or running, ` +
         "call it again later rather than starting the import again. Failed rows can be fixed and imported again as a " +
-        "new, smaller CSV.",
+        "new, smaller CSV. To show the latest imports on a screen together with the draft, reports or sales, use show_dashboard.",
       inputSchema,
       outputSchema,
       // The token must carry stockroom:read (src/auth/scopes.ts), else 403.
@@ -76,7 +76,7 @@ export function registerGetImportStatus(server: McpServer): void {
         const text =
           recent.length === 0
             ? "You have no imports yet. Start one with bulk_import_orders."
-            : [`Your ${plural(recent.length, "latest import")}, newest first:`, ...recent.map((s) => `- ${summaryLine(s)}`)].join("\n");
+            : [`Your ${plural(recent.length, "latest import")}, newest first:`, ...recent.map((s) => `- ${importLine(s)}`)].join("\n");
         return { content: [{ type: "text", text }], structuredContent: result };
       }
 

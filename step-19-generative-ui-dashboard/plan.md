@@ -54,7 +54,7 @@ The server turns the period into dates (UTC), and the screen always shows them. 
 | 1 | "How did we do last quarter?" | `show_dashboard` (`last_quarter`) | `sales-dashboard` | KPIs, chart by month, chart by product |
 | 2 | "Show me last quarter's sales forecast" | `show_dashboard` (`last_quarter`) | `sales-dashboard` | KPIs, forecast |
 | 3 | "How did we do last month? Do the monthly review" | `get_company_settings`, `show_dashboard`, `list_orders` | `monthly-sales-review` | KPIs, chart by product, chart by customer, then the orders table |
-| 4 | "Who are our biggest customers, and who stopped ordering?" | `show_dashboard` (`last_12_months`) | `sales-dashboard` | Chart by customer, table of lapsed customers |
+| 4 | "Who are our biggest customers, and who stopped ordering?" | `show_dashboard` (`all_time`, so "stopped" means no order in the 90 days up to the latest) | `sales-dashboard` | Chart by customer, table of lapsed customers |
 | 5 | "What's selling and what isn't this year?" | `show_dashboard` (`this_fiscal_year`) | `sales-dashboard` | Chart by product, chart by category, table of unsold products |
 | 6 | "Show my pending imports and my draft order" | `show_dashboard` | `sales-dashboard` | Imports, draft |
 | 7 | "Show me November's orders" | `list_orders` | none | Orders table, with paging |

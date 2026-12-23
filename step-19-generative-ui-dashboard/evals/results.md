@@ -2,7 +2,7 @@
 
 Every request in [tool-choice.json](tool-choice.json), with the tool the model called in each client.
 
-**How this was run.** No Anthropic API credits, so the automated run (`npm run evals`, written and ready) did not run. As the step's checklist and [The Quratulain Zero-Cost AI Workflow](../../docs/quratulain-zero-cost-ai-workflow.md) allow, a complete manual pass replaces it: all 30 requests typed by hand in claude.ai (or Claude Desktop) and in ChatGPT, each in a new chat, against the deployed server. The free check of the set itself, `test/eval-set.test.ts`, runs in CI.
+**How this was run.** No Anthropic API credits, so the automated run (`npm run evals`, written and ready) did not run. As the step's checklist and [The Quratulain Zero-Cost AI Workflow](../../docs/quratulain-zero-cost-ai-workflow.md) allow, a complete manual pass replaces it: all 32 requests typed by hand in claude.ai (or Claude Desktop) and in ChatGPT, each in a new chat, against the deployed server. The free check of the set itself, `test/eval-set.test.ts`, runs in CI.
 
 **How to fill it in.** For each client write the tool it called first (from the chat, or from the server log for that request), then the result on the first try and, for a miss, on a retry after any description change: `pass`, `ok` (an also_ok tool) or `fail`. For a request with a widget, `pass` also needs the widget to show.
 
@@ -40,13 +40,15 @@ Clients and dates: claude.ai ______ · Claude Desktop ______ · ChatGPT ______ �
 | 28 | manager | Remove uzair@gmail.com from our company, he has left. | remove_member | - | | | | | | |
 | 29 | manager | We now invoice in Pakistani rupees. Change our currency to PKR. | update_company_settings | - | | | | | | |
 | 30 | manager | Set our monthly revenue target in the sales playbook to $40,000. | update_company_playbook | - | | | | | | |
+| 31 | manager | How did we do last quarter? | show_dashboard | dashboard | | | | | | |
+| 32 | staff | Show me my pending imports and my draft order. | show_dashboard | dashboard | | | | | | |
 
 ## Totals
 
 | Client | First try | Final |
 | --- | --- | --- |
-| claude.ai / Claude Desktop | __ / 30 | __ / 30 |
-| ChatGPT | __ / 30 | __ / 30 |
+| claude.ai / Claude Desktop | __ / 32 | __ / 32 |
+| ChatGPT | __ / 32 | __ / 32 |
 
 ## Misses and the description changes they led to
 

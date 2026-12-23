@@ -171,6 +171,7 @@ describe("tool contract", () => {
       ["compare_designs", { question: "customer_count" }],
       ["list_orders", {}],
       ["get_sales_summary", { group_by: "month" }],
+      ["show_dashboard", { title: "Everything", period: "last_quarter", panels: [{ type: "kpis" }, { type: "forecast" }, { type: "draft" }] }],
       ["open_order_form", {}],
       ["view_draft", {}],
       ["get_import_status", {}],

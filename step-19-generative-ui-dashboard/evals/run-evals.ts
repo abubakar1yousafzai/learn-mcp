@@ -62,7 +62,7 @@ function need(name: string): string {
   if (!value) {
     console.error(
       `${name} is not set in .dev.vars, so the eval stops here and nothing was sent or spent.\n` +
-        "No API credits? The step accepts a complete manual pass instead: all 30 requests in\n" +
+        "No API credits? The step accepts a complete manual pass instead: all 32 requests in\n" +
         "claude.ai (or Claude Desktop) and ChatGPT, recorded in evals/results.md (see\n" +
         "docs/quratulain-zero-cost-ai-workflow.md). test/eval-set.test.ts still checks the set for free.",
     );

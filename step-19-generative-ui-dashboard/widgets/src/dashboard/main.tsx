@@ -47,7 +47,7 @@ const GROUP_LABEL: Record<ChartGroup, string> = {
 const VIEW: Record<TableView, { title: string; empty: string }> = {
   orders: { title: "Latest orders", empty: "No orders in this period." },
   biggest_orders: { title: "Biggest orders", empty: "No orders in this period." },
-  lapsed_customers: { title: "Customers who stopped ordering", empty: "No customer has stopped ordering." },
+  lapsed_customers: { title: "Customers who stopped ordering", empty: "Every customer from before this period has ordered in it." },
   repeat_customers: { title: "Repeat customers", empty: "No customer ordered more than once in this period." },
   unsold_products: { title: "Products not sold", empty: "Every product sold in this period." },
 };

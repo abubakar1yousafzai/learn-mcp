@@ -49,7 +49,7 @@ describe("tool inputs", () => {
     const user = await signUpAndGetToken("Ines Inputs");
     const { result } = await mcpRequest(user, "tools/list", {});
     const tools: { name: string; inputSchema: Schema }[] = result.tools;
-    expect(tools).toHaveLength(27);
+    expect(tools).toHaveLength(28);
     const found = tools.flatMap((tool) => problems(tool.inputSchema, tool.name));
     expect(found).toEqual([]);
   });

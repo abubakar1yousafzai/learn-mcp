@@ -35,7 +35,8 @@ beforeAll(async () => {
 });
 
 // Arguments that name the victim outright. No tool has such a field, so the
-// schema drops them; they must change nothing.
+// schema drops them (show_dashboard's strict one refuses the call); they must
+// change nothing.
 const naming = (victim: Company) => ({
   org_id: victim.admin.orgId,
   orgId: victim.admin.orgId,
@@ -96,6 +97,48 @@ const ATTEMPTS: Record<string, Attempt> = {
     for (const group_by of ["month", "product", "customer"]) {
       await noTrace(attacker, victim, "get_sales_summary", { group_by, limit: 36 });
     }
+  },
+
+  show_dashboard: async (attacker, victim) => {
+    // The victim has a draft, an import and a report of their own first (the
+    // queue and Workflow captured, not run), so every panel has something to leak.
+    await victimDraft(victim);
+    await tool(attacker.admin, "clear_draft", {});
+    const queue = vi.spyOn(env.ORDER_IMPORTS, "sendBatch").mockResolvedValue({} as QueueSendBatchResponse);
+    const run = vi.spyOn(env.SALES_REPORT, "create").mockResolvedValue({} as WorkflowInstance);
+    let victimIds: string[];
+    try {
+      const csv = `customer_id,product_id,quantity,order_date\n${victim.only.customer_id},${victim.only.product_id},1,`;
+      const imported = await tool(victim.admin, "bulk_import_orders", { csv });
+      const report = await tool(victim.admin, "generate_sales_report", {});
+      victimIds = [imported.structuredContent.import_id, report.structuredContent.run_id];
+    } finally {
+      queue.mockRestore();
+      run.mockRestore();
+    }
+
+    const everyPanel = [
+      ["month", "product", "customer", "category", "city"].map((group_by) => ({ type: "chart", group_by })),
+      ["orders", "biggest_orders", "lapsed_customers", "repeat_customers", "unsold_products"].map((view) => ({ type: "table", view })),
+      ["kpis", "forecast", "draft", "imports", "reports"].map((type) => ({ type })),
+    ];
+    for (const panels of everyPanel) {
+      for (const period of ["all_time", "last_quarter"]) {
+        const args = { title: "Mine", period, panels };
+        const result = await tool(attacker.admin, "show_dashboard", args);
+        expect(result.isError, JSON.stringify(result)).not.toBe(true);
+        expectNoTraceOf(victim, result, `${attacker.label} -> ${victim.label} show_dashboard ${JSON.stringify(args)}`);
+        for (const id of victimIds) expect(JSON.stringify(result)).not.toContain(id);
+        expect(result.structuredContent.panels.filter((panel: { type: string }) => panel.type === "error")).toEqual([]);
+        const draft = result.structuredContent.panels.find((panel: { type: string }) => panel.type === "draft");
+        if (draft) expect(draft.draft).toBeNull();
+      }
+    }
+    // Naming the victim, on the dashboard or inside a panel: refused outright.
+    const named = await noTrace(attacker, victim, "show_dashboard", { title: "Theirs", period: "all_time", panels: [{ type: "kpis" }] });
+    expect(named.isError).toBe(true);
+    const inside = await tool(attacker.admin, "show_dashboard", { title: "Theirs", period: "all_time", panels: [{ type: "draft", ...naming(victim) }] });
+    expect(inside.isError).toBe(true);
   },
 
   list_orders: async (attacker, victim) => {

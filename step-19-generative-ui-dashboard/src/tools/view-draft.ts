@@ -18,7 +18,7 @@ export function registerViewDraft(server: McpServer): void {
       description:
         "Show the user's draft order: the customer and the products with quantities added so far with add_to_draft. " +
         "It is the user's own draft, kept between chats. No prices: each line is charged the list price in dollars when " +
-        "submit_draft saves it.",
+        "submit_draft saves it. To show it on a screen together with imports, reports or sales, use show_dashboard.",
       inputSchema: z.object({}),
       outputSchema,
       // The token must carry stockroom:read (src/auth/scopes.ts), else 403.

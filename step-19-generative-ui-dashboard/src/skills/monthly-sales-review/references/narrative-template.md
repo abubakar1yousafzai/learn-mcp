@@ -1,6 +1,6 @@
 # Narrative template
 
-The written part of the monthly sales review. It sits under the charts and the table, so it explains them rather than repeating them. Aim for 120 to 200 words. Use plain words and full sentences, with no jargon.
+The written part of the monthly sales review. It sits under the dashboard and the table, so it explains them rather than repeating them. Aim for 120 to 200 words. Use plain words and full sentences, with no jargon.
 
 ## Shape
 
@@ -8,11 +8,11 @@ The written part of the monthly sales review. It sits under the charts and the t
 ## Sales review: <Month YYYY>
 
 **Headline.** <Revenue> from <orders> orders (<units> units), <up or down X%> on <previous month>
-<and <up or down Y%> on <same month last year>, if there is one>. <Fiscal year to date: <revenue>
-(<first month> to <review month>), if the settings give the fiscal year start.>
+<and <up or down Y%> on <same month last year>, only if the user asked and there is one>. <Fiscal year
+to date: <revenue> (<first month> to <review month>), only if the user asked.>
 
 **What sold.** <Top product> led with <revenue> (<share>% of the month). <One sentence on the
-rest of the top five, or on a product that rose or fell a lot.>
+rest of the top products, or on a product that rose or fell a lot.>
 
 **Who bought.** <Top customer> spent <revenue> (<share>%). <One sentence on the other top customers,
 or on how concentrated sales were.>

@@ -36,6 +36,7 @@ export const UNTRUSTED_OUTPUT: Record<string, string[]> = {
   list_my_companies: ["companies: company names"],
   list_orders: ["orders: customer and product names"],
   get_sales_summary: ["rows: product and customer names"],
+  show_dashboard: ["panels: customer, product, category and city names, and the user's draft"],
   answer_business_question: ["rows: customer and product names"],
   find_products: ["products: names and descriptions"],
   search_sales_policy: ["passages: policy text written by company admins"],

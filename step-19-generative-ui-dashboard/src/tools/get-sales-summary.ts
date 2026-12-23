@@ -5,7 +5,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { tenantOf } from "../tenant/context";
 import { forTenant } from "../db/tenant";
-import { GROUP_BY, GROUP_SQL, TOTALS_SQL, type SummaryRow, type Totals } from "../sales/summary";
+import { GROUP_BY, GROUP_SQL, leftOver, TOTALS_SQL, type SummaryRow, type Totals } from "../sales/summary";
 import { salesSummaryOutputSchema as outputSchema } from "../schemas/sales";
 import { SALES_CHART_URI } from "../widgets/resources";
 import { storageError, toolError } from "./errors";
@@ -36,12 +36,13 @@ export function registerGetSalesSummary(server: McpServer): void {
     {
       title: "Sales summary",
       description:
-        "Show the user's company's sales totals (revenue in dollars, orders, units) as a sales CHART: by month for a " +
+        "Show the user's company's sales totals (revenue in dollars, orders, units) as ONE sales CHART: by month for a " +
         "trend over time, or by product or customer for a ranking, optionally for a date range, with the period's " +
-        "overall totals. Use it when the user asks how sales are going, wants a chart or graph, or asks for a trend, " +
+        "overall totals. Use it when one chart answers the question: the user wants a chart or graph, or asks for a trend, " +
         "growth, best or top sellers, or biggest customers: 'chart revenue by month', 'how did sales trend this " +
         "year?', 'top 10 products', 'who are our biggest customers?'. The user can switch the grouping in the chart. " +
-        "Not for a list of individual orders (use list_orders, which shows a table). Product and customer rows " +
+        "Not for how the business did overall, or a question that needs more than one view (use show_dashboard), and " +
+        "not for a list of individual orders (use list_orders, which shows a table). Product and customer rows " +
         "include the ids that list_orders and open_order_form take. Groups beyond the limit are added up in others.",
       inputSchema,
       outputSchema,
@@ -68,17 +69,7 @@ export function registerGetSalesSummary(server: McpServer): void {
         return storageError("get_sales_summary", error);
       }
 
-      const hidden = totals.groups - rows.length;
-      const cents = (value: number) => Math.round(value * 100);
-      const others =
-        hidden > 0
-          ? {
-              groups: hidden,
-              units: totals.units - rows.reduce((sum, row) => sum + row.units, 0),
-              // In cents, so the leftover isn't off by a floating-point crumb.
-              revenue: (cents(totals.revenue) - rows.reduce((sum, row) => sum + cents(row.revenue), 0)) / 100,
-            }
-          : null;
+      const others = leftOver(rows, totals);
 
       const period = from || to ? ` (${from ?? "start"} to ${to ?? "latest"})` : "";
       const label = (row: SummaryRow) => (row.id === null ? row.group : `${row.group} (${group_by} ${row.id})`);

@@ -3,6 +3,7 @@ import { setRole, signUpAndGetToken, type TestUser } from "./auth-helpers";
 import { needsConfirmation } from "./mcp-call";
 import { withOwnerDb } from "./owner-db";
 import { rpc } from "./tenancy/fixtures";
+import { CHART_GROUPS, PANEL_TYPES, PERIODS, TABLE_VIEWS } from "../src/schemas/dashboard";
 
 // Skills over MCP, from the outside, as a host sees it:
 // - the server declares the extension;
@@ -47,7 +48,7 @@ describe("the skills extension", () => {
     expect(review.frontmatter.name).toBe("monthly-sales-review");
     expect(review.frontmatter.description).toMatch(/monthly sales review/i);
     expect(review.frontmatter.description.length).toBeLessThanOrEqual(1024);
-    expect(review.frontmatter.metadata).toEqual({ version: "1.1.0" });
+    expect(review.frontmatter.metadata).toEqual({ version: "1.2.0" });
     expect(review.resources.map((file: any) => file.uri).sort()).toEqual([
       REVIEW,
       "skill://stockroom/monthly-sales-review/references/narrative-template.md",
@@ -96,10 +97,25 @@ describe("the skills extension", () => {
     // real tool, so renaming a tool without updating the skill fails here.
     const tools = new Set((await call("tools/list")).result.tools.map((tool: any) => tool.name));
     const named = [...text.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map((match) => match[1]!);
-    const notTools = new Set(["group_by", "sales_threshold", "next_cursor", "fiscal_year_start_month"]); // argument and field names
+    const notTools = new Set<string>(["group_by", "sales_threshold", "next_cursor", "fiscal_year_start_month", ...PERIODS]); // argument and field names
     const toolNames = named.filter((name) => !notTools.has(name));
-    expect(toolNames).toEqual(expect.arrayContaining(["get_sales_summary", "list_orders", "get_company_settings"]));
+    expect(toolNames).toEqual(expect.arrayContaining(["show_dashboard", "list_orders", "get_company_settings"]));
     for (const name of toolNames) expect(tools.has(name), `${name} is named in the skill but is not a tool`).toBe(true);
+  });
+});
+
+// Step 19: which question gets which screen.
+describe("the sales-dashboard skill", () => {
+  const DASHBOARD = "skill://stockroom/sales-dashboard/SKILL.md";
+
+  it("names only real tools, panels, periods, groupings and tables", async () => {
+    const text: string = (await call("resources/read", { uri: DASHBOARD })).result.contents[0].text;
+    expect(text.startsWith("---\nname: sales-dashboard\n")).toBe(true);
+    const tools: string[] = (await call("tools/list")).result.tools.map((tool: any) => tool.name);
+    const known = new Set<string>([...tools, ...PANEL_TYPES, ...PERIODS, ...CHART_GROUPS, ...TABLE_VIEWS, "from", "to", "monthly-sales-review"]);
+    const named = [...text.matchAll(/`([a-z_-]+)`/g)].map((match) => match[1]!);
+    expect(named).toContain("show_dashboard");
+    expect(named.filter((name) => !known.has(name))).toEqual([]);
   });
 });
 
@@ -112,7 +128,7 @@ describe("the tool descriptions, read without the skill", () => {
   it("give the unit of every amount of money, and say the company currency never converts them", async () => {
     const tools: { name: string; description: string }[] = (await call("tools/list")).result.tools;
     const description = (name: string) => tools.find((tool) => tool.name === name)?.description ?? "";
-    for (const name of ["get_sales_summary", "list_orders", "answer_business_question", "find_products", "open_order_form", "create_order", "update_company_playbook"]) {
+    for (const name of ["show_dashboard", "get_sales_summary", "list_orders", "answer_business_question", "find_products", "open_order_form", "create_order", "update_company_playbook"]) {
       expect(description(name), name).toMatch(/dollars/);
     }
     expect(description("get_company_settings")).toMatch(/never convert/);

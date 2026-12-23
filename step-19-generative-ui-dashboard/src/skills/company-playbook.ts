@@ -62,7 +62,7 @@ The signed-in user's company keeps its own sales playbook in Stockroom: a monthl
 
 ## How to use it
 
-- In a monthly sales review, compare the month's revenue from get_sales_summary with the monthly revenue target, and give the difference in dollars and as a percentage of the target.
+- In a monthly sales review, compare the month's revenue from show_dashboard with the monthly revenue target, and give the difference in dollars and as a percentage of the target.
 - Mention a product's terms when that product comes up in the review or in the user's question.
 - End a monthly review with the sign-off steps as a checklist, in the order given, for the user to complete. Don't mark any step as done yourself.
 

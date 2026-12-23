@@ -43,6 +43,10 @@ describe("tools and their widgets", () => {
     expect(widgetOf("open_order_form")).toBe(ORDER_FORM);
   });
 
+  it("show_dashboard shows the dashboard", () => {
+    expect(widgetOf("show_dashboard")).toBe(DASHBOARD);
+  });
+
   it("generate_sales_report shows the task status card; get_report_status stays text only", () => {
     expect(widgetOf("generate_sales_report")).toBe(TASK_STATUS);
     expect(widgetOf("get_report_status")).toBeUndefined();
@@ -137,8 +141,9 @@ describe("descriptions that steer the model to the right screen", () => {
   const description = (name: string) => tools.find((t) => t.name === name)?.description ?? "";
 
   it.each([
-    ["list_orders", /\btable\b/i, ["get_sales_summary", "open_order_form"]],
-    ["get_sales_summary", /\bchart\b/i, ["list_orders"]],
+    ["show_dashboard", /\bdashboard\b/i, ["get_sales_summary", "list_orders", "open_order_form"]],
+    ["list_orders", /\btable\b/i, ["get_sales_summary", "show_dashboard", "open_order_form"]],
+    ["get_sales_summary", /\bchart\b/i, ["show_dashboard", "list_orders"]],
     ["open_order_form", /\bform\b/i, ["create_order", "list_orders"]],
   ] as const)("%s names its screen and points elsewhere for other requests", (name, screen, others) => {
     expect(description(name)).toMatch(screen);

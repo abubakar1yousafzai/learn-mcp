@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { registerAddPolicyDocument } from "./tools/add-policy-document";
 import { registerAddToDraft } from "./tools/add-to-draft";
 import { registerClearDraft } from "./tools/clear-draft";
+import { registerShowDashboard } from "./tools/show-dashboard";
 import { registerSubmitDraft } from "./tools/submit-draft";
 import { registerViewDraft } from "./tools/view-draft";
 import { registerBulkImportOrders } from "./tools/bulk-import-orders";
@@ -61,6 +62,7 @@ export function createServer(): McpServer {
   registerCompareDesigns(server);
   registerListOrders(server);
   registerGetSalesSummary(server);
+  registerShowDashboard(server); // several panels on one screen, chosen by the model (step 19)
   registerCreateOrder(server);
   registerOpenOrderForm(server); // shows the order form; its button calls create_order
 

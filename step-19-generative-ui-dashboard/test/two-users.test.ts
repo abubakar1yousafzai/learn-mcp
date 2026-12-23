@@ -87,6 +87,16 @@ describe("Amir, same company, other user", () => {
     expect(JSON.stringify(await tool(p.a.member, "get_report_status", {}))).not.toContain(runId);
   });
 
+  it("sees his own draft and reports on his dashboard, never Ana's", async () => {
+    const args = { title: "My work", period: "this_month", panels: [{ type: "draft" }, { type: "reports" }] };
+    const hers = await tool(p.a.admin, "show_dashboard", args);
+    expect(hers.structuredContent.panels[0].draft.items).toHaveLength(1);
+    expect(hers.structuredContent.panels[1].reports.map((r: { run_id: string }) => r.run_id)).toContain(runId);
+    const his = await tool(p.a.member, "show_dashboard", args);
+    expect(his.isError, JSON.stringify(his)).not.toBe(true);
+    expect(his.structuredContent.panels).toEqual([{ type: "draft", draft: null }, { type: "reports", reports: [] }]);
+  });
+
   it("cannot use Ana's list_orders cursor", async () => {
     const ana = await tool(p.a.admin, "list_orders", { limit: 5 });
     expect(ana.structuredContent.next_cursor).toEqual(expect.any(String));

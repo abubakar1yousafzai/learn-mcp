@@ -37,7 +37,8 @@ export function registerAnswerBusinessQuestion(server: McpServer): void {
       description:
         "Answer one of seven fixed questions about the user's company's sales, optionally for a date range: " +
         "revenue_by_category, average_order_value, revenue_by_city, repeat_customers, biggest_orders, " +
-        "unsold_products, lapsed_customers. Answers in text, with no screen. Not for revenue by month, top products " +
+        "unsold_products, lapsed_customers. Answers in text, with no screen: when the user wants one of these together " +
+        "with other figures, or wants to see it, use show_dashboard. Not for revenue by month, top products " +
         "or best customers: get_sales_summary answers those with a chart. Not for a list of orders: list_orders " +
         "shows a table. Turn phrases like 'last month' into from and to dates. Money is in dollars. If no question " +
         "fits, say so rather than stretching one. It cannot run other queries.",

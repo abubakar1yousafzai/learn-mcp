@@ -67,7 +67,7 @@ export const panelRequestSchema = z.discriminatedUnion("type", [
       view: z
         .enum(TABLE_VIEWS)
         .describe(
-          "orders: the latest orders. biggest_orders: the largest by value. lapsed_customers: customers who stopped ordering. " +
+          "orders: the latest orders. biggest_orders: the largest by value. lapsed_customers: customers who ordered before the period and not in it, or, with all_time, not in the 90 days up to the latest order. " +
             "repeat_customers: customers who ordered more than once. unsold_products: products with no sales in the period.",
         ),
       limit: z.number().int().min(1).max(DASHBOARD_LIMITS.tableRows).optional().describe("Rows to show. Default: 10, the most allowed."),
@@ -102,8 +102,9 @@ export const dashboardInputSchema = z.strictObject({
   period: z
     .enum(PERIODS)
     .describe(
-      "The dates every sales panel covers. Quarters and years are the company's fiscal ones. For other dates use custom, with from and to. " +
-        "The server works out the dates and returns them.",
+      "The dates the kpis, chart and table panels cover. Quarters and years are the company's fiscal ones, and last_12_months is the last " +
+        "12 complete months. For other dates, such as a named month, use custom with from and to. The server works out the dates and " +
+        "returns them. With only draft, imports, reports or forecast it changes nothing: use this_month.",
     ),
   from: z.iso.date().optional().describe("First day (YYYY-MM-DD). Only with period custom."),
   to: z.iso.date().optional().describe("Last day, included (YYYY-MM-DD). Only with period custom."),
@@ -141,8 +142,8 @@ export const panelResultSchema = z.discriminatedUnion("type", [
       z.object({
         id: z.number().nullable().describe("product_id or customer_id; null for the other groupings."),
         group: z.string().describe("The month (YYYY-MM), or the product, customer, category or city."),
-        orders: z.number().nullable().describe("Null when this grouping doesn't count orders."),
-        units: z.number().nullable().describe("Null when this grouping doesn't count units."),
+        orders: z.number(),
+        units: z.number(),
         revenue: z.number().describe("Dollars."),
       }),
     ),

@@ -66,7 +66,8 @@ export function registerListOrders(server: McpServer): void {
         "order's number, date, customer, lines, units and total in dollars, newest first, optionally filtered by " +
         "date range, customer or product. Use it when the user wants to see, list, find or check orders themselves: " +
         "'show me last week's orders', 'orders from Acme', 'which orders included the tape?', 'did my order save?'. " +
-        "Not for totals, trends or rankings (use get_sales_summary, which shows a chart), and not for placing an " +
+        "Not for totals, trends or rankings (use get_sales_summary, which shows a chart), not for how the business did " +
+        "or several views at once (use show_dashboard), and not for placing an " +
         "order (use open_order_form), and not for 'what's new?' or 'anything since this morning?' (use " +
         "list_recent_events, which tracks what happened since). If next_cursor is not null there are more: the table has a Load more button, " +
         "so call again with the same filters and cursor only if the user asks for more in the chat.",

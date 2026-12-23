@@ -35,9 +35,14 @@ import { withDb } from "./client";
 // request came in (tenantOf(ctx).database, see src/db/router.ts). The shared
 // database for a shared-tier company, its own for an enterprise one. The
 // tool's code is the same either way and never learns which it got.
-export async function forTenant<T>(ctx: ServerContext, work: (db: Client) => Promise<T>): Promise<T> {
+//
+// Step 19: `snapshot` is for reading several related figures. Every query in
+// `work` then sees the data as it was at the first one, and none can write.
+export type TenantOptions = { snapshot?: boolean };
+
+export async function forTenant<T>(ctx: ServerContext, work: (db: Client) => Promise<T>, options?: TenantOptions): Promise<T> {
   const { orgId, database } = tenantOf(ctx);
-  return withTenant(orgId, work, database);
+  return withTenant(orgId, work, database, options);
 }
 
 // The same, for a company id already known to be verified. forTenant is the
@@ -49,10 +54,11 @@ export async function withTenant<T>(
   orgId: string,
   work: (db: Client) => Promise<T>,
   database: DatabaseBinding = SHARED_DATABASE,
+  { snapshot = false }: TenantOptions = {},
 ): Promise<T> {
   if (orgId === "") throw new Error("withTenant needs a company id.");
   return withDb(database, async (db) => {
-    await db.query("begin");
+    await db.query(snapshot ? "begin isolation level repeatable read, read only" : "begin");
     try {
       await db.query("select set_config('app.tenant_id', $1, true)", [orgId]);
       const result = await work(db);
