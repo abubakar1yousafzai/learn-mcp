@@ -1,1 +1,150 @@
-{}
+{
+  "claude": {
+    "2": [
+      {
+        "date": "2026-12-23",
+        "tools": [
+          "show_dashboard"
+        ],
+        "panels": [
+          "kpis",
+          "forecast"
+        ],
+        "period": "last_quarter",
+        "drew": true,
+        "note": "Tool from the audit log; panels and period as the tester saw them."
+      }
+    ],
+    "3": [
+      {
+        "date": "2026-12-23",
+        "tools": [
+          "get_company_settings",
+          "show_dashboard",
+          "list_orders"
+        ],
+        "panels": [
+          "kpis",
+          "chart product",
+          "chart customer"
+        ],
+        "period": "last_month",
+        "drew": true,
+        "note": "Tools from the audit log; panels as the tester saw them. The period was not written down: last_month is assumed."
+      }
+    ],
+    "4": [
+      {
+        "date": "2026-12-23",
+        "tools": [
+          "show_dashboard"
+        ],
+        "panels": [
+          "chart customer",
+          "table lapsed_customers"
+        ],
+        "period": "all_time",
+        "drew": true,
+        "note": "claude.png. Same chat as request 3, not a new one. The table is wider than its panel, so the money column needs scrolling. The text repeats figures from the screen."
+      },
+      {
+        "date": "2026-12-23",
+        "tools": [
+          "show_dashboard"
+        ],
+        "panels": [
+          "chart customer",
+          "table lapsed_customers"
+        ],
+        "period": "all_time",
+        "drew": true,
+        "note": "claude.png, now in a new chat; the sales-dashboard skill was loaded. The widget still had the layout from before the fix, although the new one was deployed."
+      }
+    ],
+    "8": [
+      {
+        "date": "2026-12-23",
+        "tools": [
+          "get_sales_summary"
+        ],
+        "panels": [],
+        "period": null,
+        "drew": true,
+        "note": "Tool from the audit log; screen seen by the tester."
+      }
+    ],
+    "9": [
+      {
+        "date": "2026-12-23",
+        "tools": [
+          "open_order_form"
+        ],
+        "panels": [],
+        "period": null,
+        "drew": true,
+        "note": "Tool from the audit log. The order was then placed from the form."
+      }
+    ],
+    "10": [
+      {
+        "date": "2026-12-23",
+        "tools": [
+          "generate_sales_report"
+        ],
+        "panels": [],
+        "period": null,
+        "drew": true,
+        "note": "Tool from the audit log; the report reached awaiting approval."
+      }
+    ],
+    "16": [
+      {
+        "date": "2026-12-23",
+        "tools": [
+          "show_dashboard"
+        ],
+        "panels": [
+          "draft",
+          "imports",
+          "reports"
+        ],
+        "period": "this_month",
+        "drew": true,
+        "note": "claude-1.png. The sales-dashboard skill was used. The period does not show on this screen, so this_month is assumed; it is not graded."
+      }
+    ]
+  },
+  "chatgpt": {
+    "2": [
+      {
+        "date": "2026-12-23",
+        "tools": [
+          "show_dashboard"
+        ],
+        "panels": [
+          "kpis",
+          "forecast"
+        ],
+        "period": "last_quarter",
+        "drew": true,
+        "note": "chatgpt.png, as another company (Alix)."
+      }
+    ],
+    "3": [
+      {
+        "date": "2026-12-23",
+        "tools": [
+          "show_dashboard"
+        ],
+        "panels": [
+          "kpis",
+          "chart product",
+          "table lapsed_customers"
+        ],
+        "period": "last_month",
+        "drew": true,
+        "note": "chatgpt-1.png; panels as far as the screenshot shows. A table of customers who stopped ordering took the place of the customer chart. With last month as the period it lists customers who ordered on 30 October, so its title misleads."
+      }
+    ]
+  }
+}

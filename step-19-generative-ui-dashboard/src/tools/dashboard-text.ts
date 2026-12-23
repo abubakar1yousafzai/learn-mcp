@@ -18,7 +18,11 @@ function change(current: number, previous: number): string {
 const list = (title: string, lines: string[], empty: string) =>
   lines.length === 0 ? `${title}: ${empty}` : `${title}:\n${lines.map((line) => `- ${line}`).join("\n")}`;
 
-function panelText(panel: PanelResult): string {
+// What a table lists, where its name alone could mislead the model.
+const tableMeaning = (view: string, period: string) =>
+  view !== "lapsed_customers" ? "" : period === "all_time" ? " (no order in the 90 days up to the latest one)" : " (ordered before this period and not in it; they may not have stopped)";
+
+function panelText(panel: PanelResult, period: string): string {
   switch (panel.type) {
     case "kpis": {
       const { current: now, previous: before } = panel;
@@ -45,7 +49,7 @@ function panelText(panel: PanelResult): string {
       );
     case "table":
       return list(
-        `Table ${panel.view}`,
+        `Table ${panel.view}${tableMeaning(panel.view, period)}`,
         [
           ...panel.rows.map((row) =>
             row
@@ -84,6 +88,6 @@ export function dashboardText({ title, period, panels }: Dashboard, calendar: st
   const dates = period.from ? `${period.from} to ${period.to}` : "all dates";
   return [
     `Dashboard "${title}", ${period.name} (${dates}${period.partial ? ", partial: still running" : ""}).${calendar}`,
-    ...panels.map(panelText),
+    ...panels.map((panel) => panelText(panel, period.name)),
   ].join("\n\n");
 }

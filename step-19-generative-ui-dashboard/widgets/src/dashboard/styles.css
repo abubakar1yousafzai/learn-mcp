@@ -19,7 +19,7 @@
   font-weight: var(--w-strong);
 }
 
-/* Two panels side by side when there is room; a lone one takes the width. */
+/* Two panels side by side when there is room. main.tsx says which take a row. */
 .panels {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));

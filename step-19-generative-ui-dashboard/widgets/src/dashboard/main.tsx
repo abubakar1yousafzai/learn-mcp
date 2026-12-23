@@ -47,9 +47,19 @@ const GROUP_LABEL: Record<ChartGroup, string> = {
 const VIEW: Record<TableView, { title: string; empty: string }> = {
   orders: { title: "Latest orders", empty: "No orders in this period." },
   biggest_orders: { title: "Biggest orders", empty: "No orders in this period." },
-  lapsed_customers: { title: "Customers who stopped ordering", empty: "Every customer from before this period has ordered in it." },
+  // Only true for some periods: see LAPSED_ALL_TIME.
+  lapsed_customers: { title: "Ordered before this period, not in it", empty: "Every customer from before this period has ordered in it." },
   repeat_customers: { title: "Repeat customers", empty: "No customer ordered more than once in this period." },
   unsold_products: { title: "Products not sold", empty: "Every product sold in this period." },
+};
+
+// With all dates the server lists the customers with no order in the 90 days
+// up to the latest one. Only then is "stopped ordering" a fair title: with
+// last month as the period, someone who ordered the day before it is listed.
+const LAPSED_ALL_TIME = {
+  title: "Customers who stopped ordering",
+  subtitle: "No order in the 90 days up to the latest one",
+  empty: "Every customer has ordered in the 90 days up to the latest order.",
 };
 
 const PANEL_LABEL: Record<PanelType, string> = {
@@ -64,6 +74,18 @@ const PANEL_LABEL: Record<PanelType, string> = {
 
 // The panels whose figures follow the period; the others are about now.
 const FOLLOWS_PERIOD: readonly PanelType[] = ["kpis", "chart", "table"];
+
+// Which panels take a whole row. Key figures and tables do, so a table's last
+// column isn't cut off. The others go in pairs; one left alone takes the row.
+function wideRows(panels: PanelResult[]): boolean[] {
+  const wide = panels.map((panel) => panel.type === "kpis" || panel.type === "table");
+  for (let i = 0; i < panels.length; i++) {
+    if (wide[i]) continue;
+    if (i + 1 < panels.length && !wide[i + 1]) i++; // a pair
+    else wide[i] = true;
+  }
+  return wide;
+}
 
 function DashboardWidget() {
   const tool = useToolApp("stockroom-dashboard");
@@ -81,6 +103,7 @@ function DashboardWidget() {
 
   const { period, panels } = dashboard;
   const usesPeriod = panels.some((panel) => FOLLOWS_PERIOD.includes(panel.type === "error" ? panel.panel : panel.type));
+  const wide = wideRows(panels);
   return (
     <main className="dashboard">
       <header>
@@ -98,8 +121,8 @@ function DashboardWidget() {
       <div className="panels" aria-busy={loading}>
         {panels.map((panel, i) => (
           // Panels never move, and the same type can appear twice.
-          <div key={i} className={panel.type === "kpis" ? "is-wide" : undefined}>
-            <PanelView panel={panel} />
+          <div key={i} className={wide[i] ? "is-wide" : undefined}>
+            <PanelView panel={panel} period={period.name} />
           </div>
         ))}
       </div>
@@ -177,7 +200,7 @@ function describe({ period, panels }: Dashboard): string {
   );
 }
 
-function PanelView({ panel }: { panel: PanelResult }): ReactNode {
+function PanelView({ panel, period }: { panel: PanelResult; period: PeriodName }): ReactNode {
   switch (panel.type) {
     case "kpis": {
       const { current, previous } = panel;
@@ -219,8 +242,7 @@ function PanelView({ panel }: { panel: PanelResult }): ReactNode {
     case "table":
       return (
         <Table
-          title={VIEW[panel.view].title}
-          empty={VIEW[panel.view].empty}
+          {...(panel.view === "lapsed_customers" && period === "all_time" ? LAPSED_ALL_TIME : VIEW[panel.view])}
           note={panel.more && "There are more. Ask in the chat to see them."}
           columns={panel.columns.map((column, i): Column<TableRow> => ({
             key: String(i),

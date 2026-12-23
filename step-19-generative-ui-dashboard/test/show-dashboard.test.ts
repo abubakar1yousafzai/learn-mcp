@@ -78,7 +78,10 @@ describe("show_dashboard's tables", () => {
 // sample's orders, so it can show nobody who stopped.
 describe("the screen for who stopped ordering", () => {
   it("lists the customers with no order in the 90 days up to the latest", async () => {
-    const { panels } = await show([{ type: "table", view: "lapsed_customers" }], { period: "all_time" });
+    const { panels, text } = await show([{ type: "table", view: "lapsed_customers" }], { period: "all_time" });
+    expect(text).toContain("no order in the 90 days up to the latest one");
+    // Over other dates the same table must not claim that they stopped.
+    expect((await show([{ type: "table", view: "lapsed_customers" }])).text).toContain("they may not have stopped");
     const { rows } = (await callTool(seeded, "answer_business_question", { question: "lapsed_customers" })).structuredContent;
     expect(rows.length).toBeGreaterThan(0);
     expect(panels[0].rows.map((row: string[]) => row[0])).toEqual(rows.map((row: { customer: string }) => row.customer));
