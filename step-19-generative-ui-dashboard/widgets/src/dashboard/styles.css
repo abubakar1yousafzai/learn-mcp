@@ -1,0 +1,41 @@
+/* Dashboard: only how the panels are laid out; each one is a library block. */
+
+.dashboard {
+  display: grid;
+  gap: 12px;
+}
+
+.dashboard > header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dashboard h1 {
+  margin: 0;
+  font-size: 1.15em;
+  font-weight: var(--w-strong);
+}
+
+/* Two panels side by side when there is room; a lone one takes the width. */
+.panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.panels > div {
+  min-width: 0;
+}
+
+.panels > .is-wide {
+  grid-column: 1 / -1;
+}
+
+/* A new period is on its way: the old figures stay, but look old. */
+.panels[aria-busy="true"] {
+  opacity: 0.5;
+}

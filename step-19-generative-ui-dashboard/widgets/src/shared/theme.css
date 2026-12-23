@@ -20,6 +20,9 @@
   --w-radius: var(--border-radius-md, 8px);
   --w-font: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
   --w-font-size: var(--font-text-sm-size, 14px);
+  --w-font-size-small: var(--font-text-xs-size, 12px);
+  --w-strong: var(--font-weight-semibold, 600);
+  --w-focus: var(--color-ring-primary, #2563eb);
   /* The one data colour (a single series), checked with the dataviz
    * skill's validator: passes lightness, chroma and 3:1 contrast on a white
    * surface. Our own, not the host's: hosts send no chart colours. */

@@ -19,6 +19,7 @@ const ORDERS_TABLE = "ui://stockroom/orders-table.html";
 const SALES_CHART = "ui://stockroom/sales-chart.html";
 const ORDER_FORM = "ui://stockroom/order-form.html";
 const TASK_STATUS = "ui://stockroom/task-status.html";
+const DASHBOARD = "ui://stockroom/dashboard.html";
 
 // Hosts cut tool results at about 150,000 characters and hand the widget
 // something else instead (the build-mcp-app skill's payload budget). We stay
@@ -73,6 +74,16 @@ describe("tools and their widgets", () => {
     expect(listed).toMatchObject({ mimeType: MIME, _meta: { ui: { prefersBorder: true } } });
     // No csp: the host's default blocks every other origin, which is what we want.
     expect(listed._meta.ui.csp).toBeUndefined();
+  });
+
+  it("describes each widget by what it shows and which screen fits otherwise", async () => {
+    const { message } = await rpc(shop.token, "resources/list");
+    const widgets: { uri: string; description: string }[] = message.result.resources.filter((r: { uri: string }) => r.uri.startsWith("ui://"));
+    expect(widgets.map((w) => w.uri).sort()).toEqual([DASHBOARD, ORDER_FORM, ORDERS_TABLE, SALES_CHART, TASK_STATUS].sort());
+    for (const { uri, description } of widgets) {
+      expect(description, uri).toMatch(/\buse the (sales chart|orders table)\b/);
+      expect(description, uri).toMatch(/Shown with [a-z_]+\.$/);
+    }
   });
 
   it("serves exactly the built page, with no company data in it", async () => {

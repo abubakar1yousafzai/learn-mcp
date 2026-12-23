@@ -2,6 +2,7 @@ import { RESOURCE_MIME_TYPE, registerAppResource } from "@modelcontextprotocol/e
 import type { McpServer } from "@modelcontextprotocol/server";
 // Built by `npm run build:widgets` (scripts/build-widgets.ts): one
 // self-contained page per widget, imported here as a string.
+import dashboardHtml from "../../widgets/dist/dashboard.html?raw";
 import orderFormHtml from "../../widgets/dist/order-form.html?raw";
 import ordersTableHtml from "../../widgets/dist/orders-table.html?raw";
 import salesChartHtml from "../../widgets/dist/sales-chart.html?raw";
@@ -20,27 +21,46 @@ export const ORDERS_TABLE_URI = "ui://stockroom/orders-table.html";
 export const SALES_CHART_URI = "ui://stockroom/sales-chart.html";
 export const ORDER_FORM_URI = "ui://stockroom/order-form.html";
 export const TASK_STATUS_URI = "ui://stockroom/task-status.html";
+export const DASHBOARD_URI = "ui://stockroom/dashboard.html";
 
+// Every description has the same three parts: what the screen shows, when to
+// use it, and which other screen fits when it doesn't.
 const WIDGETS = [
+  {
+    uri: DASHBOARD_URI,
+    name: "dashboard",
+    title: "Sales dashboard",
+    description:
+      "Sales dashboard: 1 to 6 panels on one screen (KPI cards, charts, short tables, a forecast, and the user's draft, imports " +
+      "and reports), for a question that needs more than one view, like how the business did. For one chart use the sales " +
+      "chart, and to page through orders the orders table. Shown with show_dashboard.",
+    html: dashboardHtml,
+  },
   {
     uri: ORDERS_TABLE_URI,
     name: "orders_table",
     title: "Orders table",
-    description: "Orders table: the company's individual orders, sortable, with Load more. Shown with list_orders.",
+    description:
+      "Orders table: the company's individual orders, sortable, with Load more, for finding and reading orders. For totals, " +
+      "trends or rankings use the sales chart. Shown with list_orders.",
     html: ordersTableHtml,
   },
   {
     uri: SALES_CHART_URI,
     name: "sales_chart",
     title: "Sales chart",
-    description: "Sales chart: revenue by month (a trend) or by product or customer (a ranking), switchable. Shown with get_sales_summary.",
+    description:
+      "Sales chart: revenue by month (a trend) or by product or customer (a ranking), switchable, for one question about " +
+      "sales. For individual orders use the orders table, and for several views at once the dashboard. Shown with get_sales_summary.",
     html: salesChartHtml,
   },
   {
     uri: ORDER_FORM_URI,
     name: "order_form",
     title: "Order form",
-    description: "Order form: pick a customer, products and quantities, then save; the button calls create_order. Shown with open_order_form.",
+    description:
+      "Order form: pick a customer, products and quantities, then save; the button calls create_order. The only screen that " +
+      "saves an order. To look at orders use the orders table. Shown with open_order_form.",
     html: orderFormHtml,
   },
   {
@@ -49,7 +69,8 @@ const WIDGETS = [
     title: "Sales report status",
     description:
       "Sales report status: the report's progress while it is built (page by page), then the finished report with its " +
-      "totals and top products and customers. Shown with generate_sales_report.",
+      "totals and top products and customers. For a report that is kept and approved; for a quick look at sales use the " +
+      "sales chart or the dashboard. Shown with generate_sales_report.",
     html: taskStatusHtml,
   },
 ] as const;

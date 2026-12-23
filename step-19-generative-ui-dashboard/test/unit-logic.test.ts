@@ -4,7 +4,7 @@ import { pageProgress, progressOf, sizeOf } from "../src/reports/progress";
 import { computeTotals, monthsBetween, summarize } from "../src/reports/totals";
 import { REPORT_PAGE_SIZE, type ReportSummary } from "../src/schemas/report-status";
 import type { OrderLine } from "../src/schemas/reports";
-import { formatCount, formatMoney } from "../widgets/src/shared/format";
+import { changeFrom, dateRange, formatCount, formatMoney, monthLabel } from "../widgets/src/shared/format";
 import baselineText from "../evals/tool-choice-baseline.json?raw";
 import { partScore, toolChoiceBaselineSchema, toolChoiceRegressions } from "../evals/tool-choice";
 
@@ -209,6 +209,25 @@ describe("widgets: number formats", () => {
   it("counts are whole numbers with grouping", () => {
     expect(formatCount(1234.6)).toBe("1,235");
     expect(formatCount(7)).toBe("7");
+  });
+
+  it("months are named, and anything else comes back as it is", () => {
+    expect(monthLabel("2026-03")).toBe("Mar 2026");
+    expect(monthLabel("Acme")).toBe("Acme");
+  });
+
+  it("an open end of a date range is said in words", () => {
+    expect(dateRange(null, null)).toBe("All dates");
+    expect(dateRange("2026-07-01", "2026-09-30")).toBe("2026-07-01 to 2026-09-30");
+    expect(dateRange(null, "2026-09-30")).toBe("First order to 2026-09-30");
+  });
+
+  it("a change is a whole percent, and never a percent of nothing", () => {
+    expect(changeFrom(120, 100)).toEqual({ direction: "up", text: "Up 20%" });
+    expect(changeFrom(75, 100)).toEqual({ direction: "down", text: "Down 25%" });
+    expect(changeFrom(1001, 1000)).toEqual({ direction: "flat", text: "About the same" });
+    expect(changeFrom(5, 0)).toEqual({ direction: "up", text: "None the period before" });
+    expect(changeFrom(0, 0)).toEqual({ direction: "flat", text: "None in either period" });
   });
 });
 

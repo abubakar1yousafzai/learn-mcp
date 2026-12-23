@@ -24,12 +24,13 @@
 // still gets a working form: "Send to chat" hands the order to the model as
 // a message (app.sendMessage), and the model calls create_order itself.
 
-import { StrictMode, useEffect, useMemo, useState } from "react";
-import { createRoot } from "react-dom/client";
+import { useMemo, useState } from "react";
 import { type CreatedOrderResult, createdOrderSchema, type OrderForm, orderFormOutputSchema } from "../../../src/schemas/sales";
+import { canCallTools, tellModel } from "../shared/call-tool";
+import { type Column, Field, FieldGroup, Form, Message, Table } from "../shared/components";
 import { formatMoney } from "../shared/format";
-import "../shared/theme.css";
 import { resultText, type ToolApp, useToolApp } from "../shared/use-tool-app";
+import { mountWidget, useToolData, waitingMessage } from "../shared/widget";
 import "./styles.css";
 
 type Line = { key: number; productId: string; quantity: string };
@@ -51,31 +52,24 @@ type Status =
   | { kind: "unknown"; message: string } // no answer; the order may or may not exist
   | { kind: "sent" }; // handed to the chat (no serverTools)
 
+const CREATED_COLUMNS: Column<CreatedOrderResult["lines"][number]>[] = [
+  { key: "product", label: "Product", wrap: true, value: (line) => line.product },
+  { key: "quantity", label: "Quantity", numeric: true, value: (line) => line.quantity, format: (line) => `${line.quantity} × ${formatMoney(line.unit_price)}` },
+  { key: "total", label: "Total", numeric: true, value: (line) => line.line_total, format: (line) => formatMoney(line.line_total) },
+];
+
 function OrderFormWidget() {
   const tool = useToolApp("stockroom-order-form");
-  const { result } = tool;
-  const [form, setForm] = useState<OrderForm | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const { data: form, problem } = useToolData(tool, orderFormOutputSchema, {
+    failed: "open_order_form could not load the customers and products.",
+    unknownShape: "The form's choices arrived in a shape this form doesn't know. You can still order in the chat.",
+  });
 
-  useEffect(() => {
-    if (!result) return;
-    if (result.isError) {
-      setProblem(resultText(result) || "open_order_form could not load the customers and products.");
-      return;
-    }
-    const parsed = orderFormOutputSchema.safeParse(result.structuredContent);
-    if (!parsed.success) {
-      setProblem("The form's choices arrived in a shape this form doesn't know. You can still order in the chat.");
-      return;
-    }
-    setProblem(null);
-    setForm(parsed.data);
-  }, [result]);
-
-  if (tool.error) return <Message kind="error">Couldn't connect to the chat: {tool.error.message}</Message>;
-  if (tool.cancelled) return <Message>The request was cancelled, so there is no form to show.</Message>;
-  if (problem) return <Message kind="error">{problem}</Message>;
-  if (!form) return <Message>Loading customers and products…</Message>;
+  const waiting = waitingMessage(tool, problem, form !== null, {
+    loading: "Loading customers and products…",
+    cancelled: "The request was cancelled, so there is no form to show.",
+  });
+  if (waiting || !form) return waiting;
   if (form.customers.length === 0 || form.products.length === 0) {
     return <Message>The company needs at least one customer and one product before it can take an order.</Message>;
   }
@@ -97,9 +91,8 @@ function Editor({ tool, form }: { tool: ToolApp; form: OrderForm }) {
   const products = useMemo(() => new Map(form.products.map((product) => [String(product.id), product])), [form.products]);
   const customer = form.customers.find((c) => String(c.id) === customerId);
 
-  const capabilities = tool.app?.getHostCapabilities();
-  const canCall = Boolean(capabilities?.serverTools);
-  const canMessage = Boolean(capabilities?.message);
+  const canCall = canCallTools(tool.app);
+  const canMessage = Boolean(tool.app?.getHostCapabilities()?.message);
 
   // What's wrong, if anything, in plain words; null when the form can be sent.
   const issue = useMemo(() => {
@@ -168,9 +161,7 @@ function Editor({ tool, form }: { tool: ToolApp; form: OrderForm }) {
       `The user created order ${order.order_no} (order ${order.order_id}) in the order form, ` +
       `dated ${order.order_date}, total ${formatMoney(order.total)}, with ${order.lines.length} line(s). ` +
       "It is already saved; don't create it again.";
-    if (app.getHostCapabilities()?.updateModelContext) {
-      await app.updateModelContext({ content: [{ type: "text", text: note }] }).catch(() => undefined);
-    }
+    await tellModel(app, note);
   };
 
   // ---- the fallback for hosts that can't call tools from a widget ----
@@ -191,62 +182,76 @@ function Editor({ tool, form }: { tool: ToolApp; form: OrderForm }) {
   };
 
   if (status.kind === "created") {
-    const order = status.order;
+    const { order } = status;
     return (
-      <section className="w-card form" aria-label="Order created">
-        <p className="ok" role="status">
-          <strong>Created {order.order_no}</strong> for {order.customer}, {order.order_date}.
-        </p>
-        <table className="lines">
-          <tbody>
-            {order.lines.map((line) => (
-              <tr key={line.product_id}>
-                <td>{line.product}</td>
-                <td className="num">
-                  {line.quantity} × {formatMoney(line.unit_price)}
-                </td>
-                <td className="num">{formatMoney(line.line_total)}</td>
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr>
-              <th scope="row" colSpan={2}>
-                Total
-              </th>
-              <td className="num">{formatMoney(order.total)}</td>
-            </tr>
-          </tfoot>
-        </table>
-        <button
-          type="button"
-          onClick={() => {
-            setCustomerId("");
-            setLines([newLine()]);
-            setOrderDate("");
-            setStatus({ kind: "editing" });
-          }}
-        >
-          New order
-        </button>
-      </section>
+      <Table
+        title={`Created ${order.order_no}`}
+        subtitle={<span role="status">Saved for {order.customer}, {order.order_date}.</span>}
+        columns={CREATED_COLUMNS}
+        rows={order.lines}
+        rowKey={(line) => line.product_id}
+        total={{ label: "Total", value: formatMoney(order.total) }}
+        empty="No products."
+        footer={
+          <div className="w-controls w-note">
+            <button
+              type="button"
+              className="w-button"
+              onClick={() => {
+                setCustomerId("");
+                setLines([newLine()]);
+                setOrderDate("");
+                setStatus({ kind: "editing" });
+              }}
+            >
+              New order
+            </button>
+          </div>
+        }
+      />
     );
   }
 
   const busy = status.kind === "saving";
   const locked = status.kind === "unknown" || status.kind === "sent";
+  const off = busy || locked;
   return (
-    <form
-      className="w-card form"
-      aria-label="New order"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void (canCall ? createOrder() : sendToChat());
-      }}
+    <Form
+      title="New order"
+      onSubmit={() => void (canCall ? createOrder() : sendToChat())}
+      summary={
+        <>
+          Total at list prices: <strong>{formatMoney(total)}</strong>
+        </>
+      }
+      action={
+        canCall
+          ? { label: busy ? "Creating…" : "Create order", disabled: Boolean(issue) || off }
+          : canMessage
+            ? { label: "Send to chat", disabled: Boolean(issue) || locked }
+            : undefined
+      }
+      messages={
+        <>
+          {issue && status.kind === "editing" && <p className="w-muted w-hint">{issue}</p>}
+          {!canCall && !canMessage && (
+            <p className="w-muted w-hint">This chat can't create orders from the form. Tell the assistant the order instead.</p>
+          )}
+          {(status.kind === "refused" || status.kind === "unknown") && (
+            <p className="w-error" role="alert">
+              {status.message}
+            </p>
+          )}
+          {status.kind === "sent" && (
+            <p className="w-muted" role="status">
+              Sent to the chat. The assistant will confirm and create the order.
+            </p>
+          )}
+        </>
+      }
     >
-      <label className="field">
-        <span>Customer</span>
-        <select value={customerId} onChange={(event) => setCustomerId(event.target.value)} disabled={busy || locked} required>
+      <Field label="Customer" hint={form.more_customers ? "Only the first customers are listed. For another, ask in the chat." : undefined}>
+        <select className="w-input" value={customerId} onChange={(event) => setCustomerId(event.target.value)} disabled={off} required>
           <option value="">Choose a customer…</option>
           {form.customers.map((c) => (
             <option key={c.id} value={c.id}>
@@ -254,17 +259,16 @@ function Editor({ tool, form }: { tool: ToolApp; form: OrderForm }) {
             </option>
           ))}
         </select>
-      </label>
-      {form.more_customers && <p className="w-muted hint">Only the first customers are listed. For another, ask in the chat.</p>}
+      </Field>
 
-      <fieldset className="field" disabled={busy || locked}>
-        <legend>Products</legend>
+      <FieldGroup label="Products" disabled={off}>
         {lines.map((line, index) => {
           const product = products.get(line.productId);
           const takenElsewhere = new Set(lines.filter((other) => other.key !== line.key).map((other) => other.productId));
           return (
             <div className="line" key={line.key}>
               <select
+                className="w-input"
                 aria-label={`Product ${index + 1}`}
                 value={line.productId}
                 onChange={(event) => updateLine(line.key, { productId: event.target.value })}
@@ -278,6 +282,7 @@ function Editor({ tool, form }: { tool: ToolApp; form: OrderForm }) {
                 ))}
               </select>
               <input
+                className="w-input"
                 aria-label={`Quantity ${index + 1}`}
                 type="number"
                 min={1}
@@ -287,10 +292,10 @@ function Editor({ tool, form }: { tool: ToolApp; form: OrderForm }) {
                 value={line.quantity}
                 onChange={(event) => updateLine(line.key, { quantity: event.target.value })}
               />
-              <span className="num line-total">{product ? formatMoney(product.list_price * (Number(line.quantity) || 0)) : ""}</span>
+              <span className="line-total">{product ? formatMoney(product.list_price * (Number(line.quantity) || 0)) : ""}</span>
               <button
                 type="button"
-                className="remove"
+                className="w-button"
                 aria-label={`Remove product ${index + 1}`}
                 onClick={() => setLines((current) => (current.length === 1 ? [newLine()] : current.filter((l) => l.key !== line.key)))}
               >
@@ -300,67 +305,25 @@ function Editor({ tool, form }: { tool: ToolApp; form: OrderForm }) {
           );
         })}
         {lines.length < MAX_LINES && (
-          <button type="button" className="add" onClick={() => setLines((current) => [...current, newLine()])}>
+          <button type="button" className="w-button add" onClick={() => setLines((current) => [...current, newLine()])}>
             + Add product
           </button>
         )}
-      </fieldset>
-      {form.more_products && <p className="w-muted hint">Only the first products are listed. For another, ask in the chat.</p>}
+      </FieldGroup>
+      {form.more_products && <p className="w-muted w-hint">Only the first products are listed. For another, ask in the chat.</p>}
 
-      <label className="field">
-        <span>Order date</span>
-        <input type="date" value={orderDate} max={todayUtc()} onChange={(event) => setOrderDate(event.target.value)} disabled={busy || locked} />
-        <span className="w-muted hint">Leave empty for today.</span>
-      </label>
-
-      <div className="form-foot">
-        <span>
-          Total at list prices: <strong>{formatMoney(total)}</strong>
-        </span>
-        {canCall ? (
-          <button type="submit" className="primary" disabled={Boolean(issue) || busy || locked}>
-            {busy ? "Creating…" : "Create order"}
-          </button>
-        ) : canMessage ? (
-          <button type="submit" className="primary" disabled={Boolean(issue) || locked}>
-            Send to chat
-          </button>
-        ) : null}
-      </div>
-
-      {issue && status.kind === "editing" && <p className="w-muted hint">{issue}</p>}
-      {!canCall && !canMessage && <p className="w-muted hint">This chat can't create orders from the form. Tell the assistant the order instead.</p>}
-      {status.kind === "refused" && (
-        <p className="w-error" role="alert">
-          {status.message}
-        </p>
-      )}
-      {status.kind === "unknown" && (
-        <p className="w-error" role="alert">
-          {status.message}
-        </p>
-      )}
-      {status.kind === "sent" && (
-        <p className="w-muted" role="status">
-          Sent to the chat. The assistant will confirm and create the order.
-        </p>
-      )}
-    </form>
+      <Field label="Order date" hint="Leave empty for today.">
+        <input
+          className="w-input"
+          type="date"
+          value={orderDate}
+          max={todayUtc()}
+          onChange={(event) => setOrderDate(event.target.value)}
+          disabled={off}
+        />
+      </Field>
+    </Form>
   );
 }
 
-function Message({ kind, children }: { kind?: "error"; children: React.ReactNode }) {
-  return (
-    <p className={`w-card ${kind === "error" ? "w-error" : "w-muted"}`} role={kind === "error" ? "alert" : "status"}>
-      {children}
-    </p>
-  );
-}
-
-const root = document.getElementById("root");
-if (!root) throw new Error("index.html needs a #root element.");
-createRoot(root).render(
-  <StrictMode>
-    <OrderFormWidget />
-  </StrictMode>,
-);
+mountWidget(OrderFormWidget);
