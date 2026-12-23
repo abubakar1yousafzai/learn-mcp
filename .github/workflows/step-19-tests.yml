@@ -1,0 +1,205 @@
+# Step 19 in CI, on every push to any branch (and on pull requests):
+# - build: after the checks, one production `cf build`, kept as an artifact.
+# - on main: deploy-production waits for a reviewer's approval, then uploads
+#   that build with `cf deploy --prebuilt`. Step 19 has no staging (see
+#   cloudflare.config.ts).
+# - architecture: scripts/check-architecture.sh (ARCHITECTURE.md). Its own
+#   job, with no secrets and no install, so a change that crosses a boundary
+#   fails in seconds, even when the long test job fails or times out.
+# - test: the type check, the widget build, the retrieval question set, then
+#   every test (unit, two-user, observability and the eval-set check
+#   included).
+#
+# The retrieval question set runs with the test embedder (EMBEDDINGS=test in
+# vitest.config.ts), so CI needs no Cloudflare login and no Workers AI token.
+# It fails the build if found-in-the-top-three or correct abstentions drop
+# below evals/retrieval-baseline.json.
+#
+# The database: a Postgres 17 with pgvector in a service container on the
+# runner, not Neon. test/global-setup.ts sees TEST_POSTGRES_URL and makes the
+# shared and enterprise test databases there, with the same roles as Neon
+# (neondb_owner, stockroom_app), then drops them. Every test still runs
+# against real Postgres, but no query crosses the internet, so a dropped Neon
+# connection can't time a run out, and CI needs no secrets at all.
+# Local runs (npm test) still make Neon branches from .env.test, and the
+# deployed server is checked against Neon itself.
+# The superuser password below belongs to a container that lives only for
+# this job, so it is not a secret.
+name: step-19 tests
+
+on:
+  push:
+    # Branches only: a tag push (step-NN-done) ignores `paths`, so without
+    # this every step's workflow would run on every tag.
+    branches: ["**"]
+    paths:
+      - "step-19-generative-ui-dashboard/**"
+      - ".github/workflows/step-19-tests.yml"
+  pull_request:
+    paths:
+      - "step-19-generative-ui-dashboard/**"
+      - ".github/workflows/step-19-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time per branch: a newer push makes an older run pointless.
+# On main a run may be deploying, so it is never cancelled there; the newer
+# run waits instead.
+concurrency:
+  group: step-19-tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  architecture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: step-19-generative-ui-dashboard
+    steps:
+      - uses: actions/checkout@v5
+
+      # Plain bash and grep: nothing to install. Exit 1 means a rule is
+      # broken, exit 2 means the check could not run (a folder is missing or
+      # a search failed). Both fail the job.
+      - name: Architecture check
+        run: bash scripts/check-architecture.sh
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: step-19-generative-ui-dashboard
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        # Wait until Postgres accepts connections before the steps start.
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: step-19-generative-ui-dashboard/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      # The Worker imports the built widgets (widgets/dist/*.html), and the
+      # steps below call vitest directly rather than through `npm test`, so
+      # the widgets are built here first.
+      - name: Build widgets
+        run: npm run build:widgets
+
+      - name: Retrieval question set (fails on a drop)
+        run: npm run eval:retrieval:ci
+
+      - name: All other tests
+        run: npx vitest run --exclude test/retrieval-eval.test.ts
+
+  # ---- Build once, deploy that build ------------------------------
+  # Each environment is built ONCE, after the checks pass, with
+  # `cf build --mode <mode>`. The Build Output (.cloudflare/output) records the
+  # mode and is kept as an artifact, and the deploy jobs upload exactly those
+  # files with `cf deploy --prebuilt --mode <mode>`: what was checked is what
+  # ships, and a prebuilt deploy with a different mode fails by design.
+  # Building needs no Cloudflare login and no secret.
+  build:
+    needs: [architecture, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        mode: [production]
+    defaults:
+      run:
+        working-directory: step-19-generative-ui-dashboard
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: step-19-generative-ui-dashboard/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Build (${{ matrix.mode }})
+        run: npm run build:${{ matrix.mode }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.mode }}
+          path: step-19-generative-ui-dashboard/.cloudflare/output
+          include-hidden-files: true
+          retention-days: 14
+
+  # Deploys run only once the repository variable CLOUDFLARE_ACCOUNT_ID is set
+  # (Settings, Secrets and variables, Actions, Variables), with the secret
+  # CLOUDFLARE_API_TOKEN beside it. Until then they are skipped, so a push never
+  # fails for a missing login. The Worker's own secrets (BETTER_AUTH_SECRET,
+  # CONFIRMATION_HMAC_KEY) are never in CI: they already live in each Worker.
+  #
+  # The release path on main (a push, or Run workflow on main):
+  #   checks and build -> deploy-production
+  # The first deploy is made by hand (npm run deploy:production:first), because
+  # a new Worker needs its secrets with its first version. Don't approve this
+  # job before that.
+  #
+  # Production: after the checks, and only once a reviewer approves it in
+  # the "production" environment. It deploys the production build made from
+  # the same commit, never a new one.
+  deploy-production:
+    needs: build
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    concurrency:
+      group: step-19-deploy-production
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: step-19-generative-ui-dashboard
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: step-19-generative-ui-dashboard/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-production
+          path: step-19-generative-ui-dashboard/.cloudflare/output
+
+      - name: Deploy the production build
+        run: npm run deploy:prebuilt:production -- --message "CI ${{ github.sha }}"
