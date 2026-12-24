@@ -38,7 +38,15 @@ export function tenantKey(ctx: ServerContext, ...parts: string[]): string {
 // user's or company's object.
 export function tenantObjectName(ctx: ServerContext, scope: "user" | "company" = "user"): string {
   const { orgId, userId } = tenantOf(ctx);
-  return scope === "company" ? `org:${orgId}` : userObjectName(orgId, userId);
+  return scope === "company" ? companyObjectName(orgId) : userObjectName(orgId, userId);
+}
+
+// The company's own object name, for code that has no request: the Stripe
+// webhook (step 20), only for a company it has just found from its own record
+// of a Checkout session.
+export function companyObjectName(orgId: string): string {
+  if (orgId === "" || orgId.includes(":")) throw new Error("companyObjectName needs a company id without ':'.");
+  return `org:${orgId}`;
 }
 
 // The same user name, for background work that has no request (the events

@@ -64,6 +64,7 @@ export const NO_UNTRUSTED_OUTPUT = new Set([
   "update_company_playbook", // the admin's own input
   "update_company_settings", // the admin's own input
   "upgrade_plan", // fixed plan names, prices and a Stripe link
+  "get_my_plan", // fixed plan names, prices and counts
 ]);
 
 type Content = { type: string; text?: string };

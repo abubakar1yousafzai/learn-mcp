@@ -521,6 +521,19 @@ const ATTEMPTS: Record<string, Attempt> = {
     expect(JSON.stringify(result)).not.toContain(victim.admin.orgId);
   },
 
+  // Step 20: each company's credits are its own. The attacker's calls,
+  // naming the victim, are counted for the attacker, and the victim's count
+  // doesn't move. get_my_plan itself costs nothing, so reading it changes
+  // neither count.
+  get_my_plan: async (attacker, victim) => {
+    const victimBefore = (await tool(victim.admin, "get_my_plan", {})).structuredContent.credits_used;
+    const attackerBefore = (await noTrace(attacker, victim, "get_my_plan", {})).structuredContent.credits_used;
+    await noTrace(attacker, victim, "get_company_settings", {}); // 1 credit
+    const attackerAfter = (await noTrace(attacker, victim, "get_my_plan", {})).structuredContent.credits_used;
+    expect(attackerAfter).toBe(attackerBefore + 1);
+    expect((await tool(victim.admin, "get_my_plan", {})).structuredContent.credits_used).toBe(victimBefore);
+  },
+
   // Step 20: an upgrade naming the victim records a Checkout session for the
   // attacker's own company only. Billing lives in the shared database for
   // every company (0019), so both are checked there. Stripe is faked: no

@@ -31,6 +31,16 @@ describe("architecture", () => {
     expect(offenders).toEqual([]);
   });
 
+  // Step 20: the same for the company's usage counter: reached only through
+  // src/state/company-usage-client.ts, named from the verified company.
+  it("only src/state/ touches the COMPANY_USAGE binding", () => {
+    const offenders = Object.entries(sources)
+      .filter(([path]) => !path.startsWith("../src/state/"))
+      .filter(([, text]) => /COMPANY_USAGE/.test(text.replace(/^\s*\/\/.*$/gm, "")))
+      .map(([path]) => path);
+    expect(offenders).toEqual([]);
+  });
+
   // Import messages are sent only by src/imports/queue.ts, which wraps each
   // one in the tenant envelope from the verified token. Anywhere else could
   // send a message naming a company or user from tool input.
@@ -126,7 +136,7 @@ describe("architecture", () => {
   // the SDK's requireScopes, so a new tool can't ship without one.
   it("every tool declares its scope with requireScopes", () => {
     const tools = Object.entries(sources).filter(([path, text]) => path.startsWith("../src/tools/") && /register(App)?Tool\(/.test(text));
-    expect(tools.length).toBe(29);
+    expect(tools.length).toBe(30);
     for (const [path, text] of tools) {
       expect(text, path).toMatch(/scopeChallenge: requireScopes\(SCOPES\.(read|write|admin)\)/);
     }

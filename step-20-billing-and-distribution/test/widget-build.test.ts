@@ -6,8 +6,9 @@ import orderForm from "../widgets/dist/order-form.html?raw";
 import ordersTable from "../widgets/dist/orders-table.html?raw";
 import salesChart from "../widgets/dist/sales-chart.html?raw";
 import taskStatus from "../widgets/dist/task-status.html?raw";
+import plan from "../widgets/dist/plan.html?raw";
 
-const PAGES = { ordersTable, salesChart, orderForm, taskStatus, dashboard };
+const PAGES = { ordersTable, salesChart, orderForm, taskStatus, dashboard, plan };
 
 // The widget build (scripts/build-widgets.ts) must give the Worker pages it
 // can serve as ui:// resources: one HTML string each, with everything the

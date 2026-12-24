@@ -4,6 +4,7 @@ import { getAuth } from "./auth/auth";
 import { ALL_SCOPES, METHOD_SCOPES, SCOPES, scopesIn } from "./auth/scopes";
 import { authPage } from "./auth/pages";
 import { billingPage } from "./billing/pages";
+import { handleUpgradeLink, UPGRADE_PATH } from "./billing/upgrade-link";
 import { handleStripeWebhook } from "./billing/webhook";
 import { errorForLog } from "./db/log-error";
 import { handler } from "./handler";
@@ -18,6 +19,7 @@ import { memberStateFor } from "./state/user-state-client";
 // The Durable Object class must be exported from the Worker's main module,
 // so Cloudflare can create its objects for the USER_STATE binding.
 export { UserState } from "./state/user-state";
+export { CompanyUsage } from "./state/company-usage";
 
 // The same for the Workflow class: Cloudflare runs generate_sales_report
 // from this export, for the SALES_REPORT binding (step 13).
@@ -201,8 +203,9 @@ function getProtectedMcp(): (request: Request) => Promise<Response> {
 // - the OAuth authorization server (Better Auth): /api/auth/*, the sign-in
 //   pages, and the /.well-known discovery documents;
 // - the MCP server: /mcp, which needs a token.
-// Step 20 adds Stripe's webhook (/stripe/webhook) and the two pages Stripe
-// Checkout sends the browser back to (/billing/done, /billing/cancelled).
+// Step 20 adds Stripe's webhook (/stripe/webhook), the two pages Stripe
+// Checkout sends the browser back to (/billing/done, /billing/cancelled), and
+// the signed upgrade link's page (/billing/upgrade).
 export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
@@ -224,6 +227,10 @@ export default {
     // trusted only through Stripe's signature, and the company comes from the
     // server's own record of the Checkout session (src/billing/webhook.ts).
     if (pathname === "/stripe/webhook") return handleStripeWebhook(request);
+
+    // The upgrade link from a "monthly limit reached" message: a page, then a
+    // POST that redirects to Stripe's Checkout (src/billing/upgrade-link.ts).
+    if (pathname === UPGRADE_PATH) return handleUpgradeLink(request);
 
     if (pathname === "/mcp") {
       // A browser's CORS preflight carries no token and reaches no data, so

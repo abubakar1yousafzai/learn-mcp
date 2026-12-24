@@ -128,6 +128,10 @@ function workerFor(e: Environment) {
         // Step 16: read-tool calls and other /mcp requests (resources, skills,
         // events, tasks) one user may make per minute. The tests raise it too.
         READ_LIMIT_PER_MINUTE: bindings.text("60"),
+        // Step 20: multiplies every plan's monthly credits. Always 1 in a
+        // deployed Worker; the tests raise it (vitest.config.ts), because the
+        // suites call tools far more often than a real company would.
+        PLAN_CREDIT_SCALE: bindings.text("1"),
 
         // Signs Better Auth's sessions and OAuth state. A secret: declared here
         // so it gets a type and a warning when missing, never given a value.
@@ -193,6 +197,13 @@ function workerFor(e: Environment) {
         USER_STATE: bindings.durableObject({
           worker: e.name,
           exportName: "UserState",
+        }),
+        // Step 20: one CompanyUsage object per company, named org:<orgId> by
+        // src/state/company-usage-client.ts: this month's credits used, and a
+        // short-lived copy of the company's plan.
+        COMPANY_USAGE: bindings.durableObject({
+          worker: e.name,
+          exportName: "CompanyUsage",
         }),
 
         // Workers AI, for embeddings: src/ai/embed.ts calls @cf/baai/bge-m3,
@@ -323,6 +334,10 @@ function workerFor(e: Environment) {
         // list: a later rename or delete is a change to this entry
         // (state: "renamed" or "deleted"), never a new tag.
         UserState: exports.durableObject({
+          storage: "sqlite",
+        }),
+        // Step 20: a new class, so a new entry; UserState is unchanged.
+        CompanyUsage: exports.durableObject({
           storage: "sqlite",
         }),
         // The generate_sales_report Workflow (src/reports/workflow.ts). `name`

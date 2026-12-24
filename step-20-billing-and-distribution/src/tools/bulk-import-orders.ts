@@ -8,6 +8,7 @@ import { markImportFailed, recordImport } from "../imports/store";
 import { errorForLog } from "../db/log-error";
 import { IMPORT_COLUMNS, IMPORT_LIMITS, type ImportStarted, importStartedSchema as outputSchema } from "../schemas/imports";
 import { tenantOf } from "../tenant/context";
+import { confirmationTokenField } from "./confirm";
 import { forbidden, storageError, toolError } from "./errors";
 import { checkWriteLimit } from "./write-limit";
 
@@ -37,6 +38,10 @@ const inputSchema = z.object({
         `at most ${IMPORT_LIMITS.maxRows} rows: customer_id and product_id from get_sales_summary, quantity 1 to 1000, ` +
         "order_date as YYYY-MM-DD or empty for today (UTC). Example row: 3,10,12,2026-12-01",
     ),
+  // Step 20: a large file can use a large share of a small plan's monthly
+  // credits. The plan check (src/billing/plan-check.ts) then asks the user
+  // first; clients without elicitation confirm with this token.
+  confirmation_token: confirmationTokenField,
 });
 
 export function registerBulkImportOrders(server: McpServer): void {

@@ -7,6 +7,7 @@ import orderFormHtml from "../../widgets/dist/order-form.html?raw";
 import ordersTableHtml from "../../widgets/dist/orders-table.html?raw";
 import salesChartHtml from "../../widgets/dist/sales-chart.html?raw";
 import taskStatusHtml from "../../widgets/dist/task-status.html?raw";
+import planHtml from "../../widgets/dist/plan.html?raw";
 
 // The widgets, served as ui:// resources. A tool names one in
 // _meta.ui.resourceUri; the host reads it with resources/read and renders it
@@ -22,6 +23,7 @@ export const SALES_CHART_URI = "ui://stockroom/sales-chart.html";
 export const ORDER_FORM_URI = "ui://stockroom/order-form.html";
 export const TASK_STATUS_URI = "ui://stockroom/task-status.html";
 export const DASHBOARD_URI = "ui://stockroom/dashboard.html";
+export const PLAN_URI = "ui://stockroom/plan.html";
 
 // Every description has the same three parts: what the screen shows, when to
 // use it, and which other screen fits when it doesn't.
@@ -72,6 +74,16 @@ const WIDGETS = [
       "totals and top products and customers. For a report that is kept and approved; for a quick look at sales use the " +
       "sales chart or the dashboard. Shown with generate_sales_report.",
     html: taskStatusHtml,
+  },
+  {
+    uri: PLAN_URI,
+    name: "plan",
+    title: "Plan and usage",
+    description:
+      "Plan and usage: the company's plan, a bar of this month's credits used and left, and when they reset. It shows " +
+      "the plan only and takes no payment: an upgrade is asked for in the chat. For sales numbers use the sales chart or " +
+      "the dashboard. Shown with get_my_plan.",
+    html: planHtml,
   },
 ] as const;
 

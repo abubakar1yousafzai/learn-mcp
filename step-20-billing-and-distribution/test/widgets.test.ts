@@ -20,6 +20,7 @@ const SALES_CHART = "ui://stockroom/sales-chart.html";
 const ORDER_FORM = "ui://stockroom/order-form.html";
 const TASK_STATUS = "ui://stockroom/task-status.html";
 const DASHBOARD = "ui://stockroom/dashboard.html";
+const PLAN = "ui://stockroom/plan.html";
 
 // Hosts cut tool results at about 150,000 characters and hand the widget
 // something else instead (the build-mcp-app skill's payload budget). We stay
@@ -50,6 +51,11 @@ describe("tools and their widgets", () => {
   it("generate_sales_report shows the task status card; get_report_status stays text only", () => {
     expect(widgetOf("generate_sales_report")).toBe(TASK_STATUS);
     expect(widgetOf("get_report_status")).toBeUndefined();
+  });
+
+  it("get_my_plan shows the plan card (step 20); upgrade_plan has no widget, so no checkout is ever inside one", () => {
+    expect(widgetOf("get_my_plan")).toBe(PLAN);
+    expect(widgetOf("upgrade_plan")).toBeUndefined();
   });
 
   it("create_order has no widget of its own: the form calls it", () => {
@@ -83,7 +89,7 @@ describe("tools and their widgets", () => {
   it("describes each widget by what it shows and which screen fits otherwise", async () => {
     const { message } = await rpc(shop.token, "resources/list");
     const widgets: { uri: string; description: string }[] = message.result.resources.filter((r: { uri: string }) => r.uri.startsWith("ui://"));
-    expect(widgets.map((w) => w.uri).sort()).toEqual([DASHBOARD, ORDER_FORM, ORDERS_TABLE, SALES_CHART, TASK_STATUS].sort());
+    expect(widgets.map((w) => w.uri).sort()).toEqual([DASHBOARD, ORDER_FORM, ORDERS_TABLE, SALES_CHART, TASK_STATUS, PLAN].sort());
     for (const { uri, description } of widgets) {
       expect(description, uri).toMatch(/\buse the (sales chart|orders table)\b/);
       expect(description, uri).toMatch(/Shown with [a-z_]+\.$/);

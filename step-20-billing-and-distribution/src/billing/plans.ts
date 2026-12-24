@@ -45,8 +45,10 @@ export async function forBilling<T>(ctx: ServerContext, work: (db: DbClient) => 
   return withTenant(tenantOf(ctx).orgId, work, SHARED_DATABASE);
 }
 
-// For the webhook, which has no request context: only for a company it has
-// just found from its own record of a Checkout session (companyForCheckoutSession).
+// For code with a company it has already verified: the webhook (a company
+// found from its own record of a Checkout session, companyForCheckoutSession),
+// startCheckout (the company from the verified token, or from a signed
+// upgrade link whose membership was just re-read), and the plan check.
 export async function forBillingOf<T>(company: string, work: (db: DbClient) => Promise<T>): Promise<T> {
   return withTenant(company, work, SHARED_DATABASE);
 }

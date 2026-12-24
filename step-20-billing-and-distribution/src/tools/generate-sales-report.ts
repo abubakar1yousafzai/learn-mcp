@@ -9,6 +9,7 @@ import { clientSupportsTasks } from "../tasks/client";
 import { createdTask } from "../tasks/status";
 import { TASK_STATUS_URI } from "../widgets/resources";
 import { beginSalesReport, reportInputSchema, startedResult } from "./begin-sales-report";
+import { confirmationTokenField } from "./confirm";
 
 // The sales report as an MCP task (step 14), and since step 17 the only tool
 // that starts a report (start_sales_report, step 13, was removed). How the
@@ -56,6 +57,10 @@ const inputSchema = reportInputSchema.extend({
       `Only for a report over ${CONFIRM_ABOVE_MONTHS} months, when an earlier call answered with its size: true once the ` +
         "user has said yes to that size. Never set it without asking the user.",
     ),
+  // Step 20: a long report can use a large share of a small plan's monthly
+  // credits. The plan check (src/billing/plan-check.ts) then asks the user
+  // first; clients without elicitation confirm with this token.
+  confirmation_token: confirmationTokenField,
 });
 
 // SDK 2.4.0 types a tool handler's answer as a CallToolResult only; it has no

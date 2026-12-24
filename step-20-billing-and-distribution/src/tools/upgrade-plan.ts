@@ -1,11 +1,12 @@
-import type { McpServer } from "@modelcontextprotocol/server";
-import { requireScopes } from "@modelcontextprotocol/server";
+import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
+import { inputRequired, inputResponse, requireScopes } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { SCOPES } from "../auth/scopes";
 import { startCheckout } from "../billing/checkout";
 import { PAID_PLANS } from "../billing/plans";
 import { errorForLog } from "../db/log-error";
 import { tenantOf } from "../tenant/context";
+import { checkUrlState, CONFIRMATION_TTL_SECONDS, sealUrlState, supportsUrlElicitation } from "./confirm";
 import { forbidden, toolError } from "./errors";
 import { checkWriteLimit } from "./write-limit";
 
@@ -19,8 +20,19 @@ import { checkWriteLimit } from "./write-limit";
 //
 // Owners and admins only: the role was read from the member table for this
 // request, so a demoted admin is refused on their very next call.
-// (Prompt 4 adds the URL-mode elicitation that opens the page for clients
-// that support it; this link stays as the fallback.)
+//
+// How the page reaches the user:
+//   client declared URL-mode elicitation   input_required with a URL-mode
+//                                          elicitation: the client offers to
+//                                          open Stripe's page itself (never a
+//                                          form asking for card details). The
+//                                          retry, with the user's answer and
+//                                          the sealed requestState (step 16's
+//                                          helper, mode "url"), only reports
+//                                          what happened: the plan still waits
+//                                          for Stripe's webhook.
+//   it didn't                              the plain Checkout link in the
+//                                          result, for the user to open.
 
 const inputSchema = z.object({
   plan: z
@@ -32,8 +44,44 @@ const outputSchema = z.object({
   plan: z.enum(PAID_PLANS),
   price_per_month: z.string().describe("The plan's price, e.g. $29.00."),
   monthly_credits: z.number().int(),
-  checkout_url: z.string().describe("Stripe's Checkout page. The user opens it in their browser and pays there."),
+  status: z
+    .enum(["link", "opened", "declined"])
+    .describe("link: give checkout_url to the user. opened: the client opened Stripe's page. declined: the user didn't open it."),
+  checkout_url: z
+    .string()
+    .optional()
+    .describe("Stripe's Checkout page, when status is link. The user opens it in their browser and pays there."),
 });
+
+const PRICES = { team: { price: "$29.00", credits: 10_000 }, business: { price: "$99.00", credits: 50_000 } } as const;
+
+// The retry after a URL-mode elicitation: check the sealed requestState, then
+// report the user's answer. Nothing is written and Stripe isn't called again.
+async function afterElicitation(ctx: ServerContext, plan: (typeof PAID_PLANS)[number], state: string) {
+  const refusal = await checkUrlState(ctx, { tool: "upgrade_plan", args: { plan } }, state);
+  if (refusal) {
+    return toolError(
+      `Refused: the answer came back with a requestState that is not valid (${refusal}; it lasts ` +
+        `${CONFIRMATION_TTL_SECONDS / 60} minutes and only for the same user and plan). Nothing was changed. ` +
+        "Call upgrade_plan again without it for a new payment page.",
+    );
+  }
+  const answer = inputResponse(ctx.mcpReq.inputResponses, "checkout");
+  const opened = answer.kind === "elicit" && answer.action === "accept";
+  const { price, credits } = PRICES[plan];
+  return {
+    content: [
+      {
+        type: "text" as const,
+        text: opened
+          ? "Stripe's Checkout page was opened in the user's browser. Their plan changes only when Stripe confirms the payment, " +
+            "usually within a minute: call get_my_plan then to check. Don't say the plan has changed before that."
+          : "The user didn't open the payment page, so nothing changed. Don't call upgrade_plan again unless they ask.",
+      },
+    ],
+    structuredContent: { plan, price_per_month: price, monthly_credits: credits, status: opened ? ("opened" as const) : ("declined" as const) },
+  };
+}
 
 export function registerUpgradePlan(server: McpServer): void {
   server.registerTool(
@@ -55,6 +103,13 @@ export function registerUpgradePlan(server: McpServer): void {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
     async ({ plan }, ctx) => {
+      // The second leg of a URL-mode elicitation: only report the answer.
+      const state = ctx.mcpReq.requestState();
+      if (typeof state === "string") {
+        if (tenantOf(ctx).role !== "admin") return forbidden("upgrade the company's plan");
+        return afterElicitation(ctx, plan, state);
+      }
+
       // At most 20 writes per user per minute (src/tools/write-limit.ts).
       const limited = await checkWriteLimit(ctx, "upgrade_plan");
       if (limited) return limited;
@@ -63,7 +118,7 @@ export function registerUpgradePlan(server: McpServer): void {
 
       let started: Awaited<ReturnType<typeof startCheckout>>;
       try {
-        started = await startCheckout(ctx, plan);
+        started = await startCheckout(tenantOf(ctx), plan);
       } catch (error) {
         console.error(JSON.stringify({ event: "upgrade_plan_failed", error: errorForLog(error) }));
         return toolError(
@@ -84,6 +139,23 @@ export function registerUpgradePlan(server: McpServer): void {
       }
 
       const price = `$${(started.plan.price_cents / 100).toFixed(2)}`;
+
+      // A client that can open a URL for the user gets it as an elicitation.
+      if (supportsUrlElicitation(ctx)) {
+        return inputRequired({
+          inputRequests: {
+            checkout: inputRequired.elicitUrl({
+              message:
+                `Open Stripe's secure Checkout page to move your company to the ${started.plan.name} plan (${price} a month, ` +
+                `${started.plan.monthly_credits.toLocaleString("en-US")} credits). You pay on Stripe's site; nothing is charged ` +
+                "until you confirm there. Your plan changes when Stripe confirms the payment.",
+              url: started.url,
+            }),
+          },
+          requestState: await sealUrlState(ctx, { tool: "upgrade_plan", args: { plan } }),
+        });
+      }
+
       return {
         content: [
           {
@@ -94,7 +166,7 @@ export function registerUpgradePlan(server: McpServer): void {
               "Open it in your browser to pay on Stripe's site. Your plan changes when Stripe confirms the payment, usually within a minute.",
           },
         ],
-        structuredContent: { plan, price_per_month: price, monthly_credits: started.plan.monthly_credits, checkout_url: started.url },
+        structuredContent: { plan, price_per_month: price, monthly_credits: started.plan.monthly_credits, status: "link" as const, checkout_url: started.url },
       };
     },
   );

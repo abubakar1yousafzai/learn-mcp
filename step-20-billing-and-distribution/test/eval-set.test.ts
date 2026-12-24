@@ -53,9 +53,9 @@ function fits(schema: JsonSchema, value: unknown): boolean {
 }
 
 describe("the eval set itself", () => {
-  it("has 32 cases with unique ids, from both a manager and staff", () => {
-    expect(cases).toHaveLength(32);
-    expect(new Set(cases.map((c) => c.id)).size).toBe(32);
+  it("has 33 cases with unique ids, from both a manager and staff", () => {
+    expect(cases).toHaveLength(33);
+    expect(new Set(cases.map((c) => c.id)).size).toBe(33);
     expect(new Set(cases.map((c) => c.persona))).toEqual(new Set(["manager", "staff"]));
   });
 

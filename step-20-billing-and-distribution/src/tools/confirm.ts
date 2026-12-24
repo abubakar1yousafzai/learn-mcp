@@ -91,11 +91,17 @@ export type ConfirmOutcome =
   | { confirmed: true }
   | { confirmed: false; result: CallToolResult | InputRequiredResult };
 
-type Mode = "elicit" | "token";
+// "url" (step 20): a URL-mode elicitation's requestState (upgrade_plan opens
+// Stripe's Checkout page), so it can't be sent back as a form's, or the other way.
+type Mode = "elicit" | "token" | "url";
+
+// What a sealed value is bound to besides the verified caller: the tool and
+// its validated arguments.
+type Bound = Pick<Confirmation, "tool" | "args">;
 
 // Why a returned confirmation was refused. The codec's reasons ("malformed",
 // "mac", "expired", "bind") plus "missing": answers sent with no requestState.
-type Refusal = "missing" | "malformed" | "mac" | "expired" | "bind";
+export type Refusal = "missing" | "malformed" | "mac" | "expired" | "bind";
 
 // ---- What a confirmation is bound to ----------------------------------------
 
@@ -134,7 +140,7 @@ async function sha256Hex(text: string): Promise<string> {
 // HMAC(key, "mcp.requestState.bind:" + text)) and stores only the tag, so
 // none of these values is readable in what the client holds. On the way
 // back it rebuilds the text from the retry and compares the tags.
-async function bindingOf(ctx: ServerContext, mode: Mode, confirmation: Confirmation): Promise<string> {
+async function bindingOf(ctx: ServerContext, mode: Mode, confirmation: Bound): Promise<string> {
   const { orgId, userId } = tenantOf(ctx);
   const clientId = clientIdOf(ctx);
   const argsDigest = await sha256Hex(canonicalJson(confirmation.args));
@@ -149,7 +155,7 @@ type Payload = { tool: string };
 // One codec per call, because its bind callback is this call's binding. The
 // codec's own bind receives only the request context, which has no tool
 // arguments, so we compute the binding first and hand it over.
-async function codecFor(ctx: ServerContext, mode: Mode, confirmation: Confirmation) {
+async function codecFor(ctx: ServerContext, mode: Mode, confirmation: Bound) {
   const binding = await bindingOf(ctx, mode, confirmation);
   return createRequestStateCodec<Payload>({
     key: checkConfirmationKey(confirmationKey()),
@@ -158,14 +164,14 @@ async function codecFor(ctx: ServerContext, mode: Mode, confirmation: Confirmati
   });
 }
 
-async function seal(ctx: ServerContext, mode: Mode, confirmation: Confirmation): Promise<string> {
+async function seal(ctx: ServerContext, mode: Mode, confirmation: Bound): Promise<string> {
   return (await codecFor(ctx, mode, confirmation)).mint({ tool: confirmation.tool }, ctx);
 }
 
 // Checks a returned value. The codec checks the MAC (any change to the value),
 // the expiry, and the bind tag (another company, user, client, tool, mode or
 // arguments), and throws one fixed reason; it never says more than that.
-async function unseal(ctx: ServerContext, mode: Mode, confirmation: Confirmation, sealed: string): Promise<Refusal | null> {
+async function unseal(ctx: ServerContext, mode: Mode, confirmation: Bound, sealed: string): Promise<Refusal | null> {
   try {
     await (await codecFor(ctx, mode, confirmation)).verify(sealed, ctx);
     return null;
@@ -184,15 +190,39 @@ const capabilitiesSchema = z.object({
 // Did the client declare form-mode elicitation on THIS request? An empty
 // `elicitation: {}` means form only (spec, for backwards compatibility).
 // A server must never send an elicitation to a client that didn't declare it.
-function supportsFormElicitation(ctx: ServerContext): boolean {
+function declaredElicitation(ctx: ServerContext): { form?: unknown; url?: unknown } | undefined {
   for (const source of [ctx.mcpReq.envelope, ctx.mcpReq._meta] as unknown[]) {
     if (typeof source !== "object" || source === null) continue;
     const parsed = capabilitiesSchema.safeParse((source as Record<string, unknown>)[CLIENT_CAPABILITIES_META_KEY]);
     const elicitation = parsed.success ? parsed.data.elicitation : undefined;
-    if (elicitation === undefined) continue;
-    return elicitation.form !== undefined || elicitation.url === undefined;
+    if (elicitation !== undefined) return elicitation;
   }
-  return false;
+  return undefined;
+}
+
+function supportsFormElicitation(ctx: ServerContext): boolean {
+  const elicitation = declaredElicitation(ctx);
+  return elicitation !== undefined && (elicitation.form !== undefined || elicitation.url === undefined);
+}
+
+// Step 20: did the client declare URL-mode elicitation on THIS request? It
+// must say `url` itself: an empty `elicitation: {}` means form only.
+export function supportsUrlElicitation(ctx: ServerContext): boolean {
+  return declaredElicitation(ctx)?.url !== undefined;
+}
+
+// ---- The same sealing for a URL-mode elicitation (step 20) --------------------
+
+// A requestState for a URL-mode elicitation, bound like a confirmation's to
+// the company, user, client, tool and arguments, with the same expiry.
+export async function sealUrlState(ctx: ServerContext, bound: Bound): Promise<string> {
+  return seal(ctx, "url", bound);
+}
+
+// null when the returned requestState is one this server sealed for this
+// caller, tool and arguments, still in date; otherwise why not.
+export async function checkUrlState(ctx: ServerContext, bound: Bound, sealed: string): Promise<Refusal | null> {
+  return unseal(ctx, "url", bound, sealed);
 }
 
 // ---- Answers -----------------------------------------------------------------

@@ -28,6 +28,8 @@ import { registerListOrders } from "./tools/list-orders";
 import { registerOpenOrderForm } from "./tools/open-order-form";
 import { registerRemoveMember } from "./tools/remove-member";
 import { registerUpgradePlan } from "./tools/upgrade-plan";
+import { registerGetMyPlan } from "./tools/get-my-plan";
+import { enforcePlan } from "./billing/plan-check";
 import { registerUpdateCompanyPlaybook } from "./tools/update-company-playbook";
 import { registerUpdateCompanySettings } from "./tools/update-company-settings";
 import { registerSkills } from "./skills/extension";
@@ -53,9 +55,13 @@ export function createServer(): McpServer {
   //      the server here if a tool isn't classified (src/tools/untrusted.ts);
   //   3. limitReadTools: the per-user read limit for read-only tools
   //      (src/tools/read-limit.ts). Write tools check their own limit.
+  //   4. enforcePlan (step 20): the company's plan and monthly credits, at
+  //      the start of every tool call, and stops the server here if a tool
+  //      has no credit weight (src/billing/plan-check.ts).
   auditToolCalls(server);
   markUntrustedOutput(server);
   limitReadTools(server);
+  enforcePlan(server);
 
   // Sales data in Neon: fixed SQL, scoped to the caller's company.
   registerDescribeSchema(server);
@@ -117,6 +123,7 @@ export function createServer(): McpServer {
   // Step 20: billing. The plan changes only through Stripe's signed webhook
   // (POST /stripe/webhook in src/index.ts); this tool only gives a link to
   // Stripe's Checkout page.
+  registerGetMyPlan(server); // any member; costs no credits
   registerUpgradePlan(server); // owners and admins only
 
   // The widgets (MCP Apps): pages the host shows with some tools' results.

@@ -1,12 +1,12 @@
-import type { ServerContext } from "@modelcontextprotocol/server";
 import { env } from "cloudflare:workers";
-import { tenantOf } from "../tenant/context";
 import { BILLING_CANCELLED_PATH, BILLING_DONE_PATH } from "./pages";
-import { forBilling, type PaidPlan, type Plan, readCompanyPlan, readPlan, recordCheckoutSession } from "./plans";
+import { forBillingOf, type PaidPlan, type Plan, readCompanyPlan, readPlan, recordCheckoutSession } from "./plans";
 import { createCheckoutSession, priceIdFor } from "./stripe";
 
-// Step 20: a Stripe Checkout page for the signed-in company (the upgrade_plan
-// tool). The caller's role is checked by the tool before this runs.
+// Step 20: a Stripe Checkout page for the signed-in company: from the
+// upgrade_plan tool (the company and user from the verified token), or from
+// the signed upgrade link (src/billing/upgrade-link.ts, which re-reads the
+// user's membership first). The caller checks the role before this runs.
 //
 // The order matters:
 //   1. Stripe makes the session (its id and its page URL).
@@ -19,12 +19,12 @@ export type CheckoutStart =
   | { ok: true; plan: Plan; url: string }
   | { ok: false; reason: "already_on_plan" | "change_paid_plan" | "unknown_plan"; current: string };
 
-export async function startCheckout(ctx: ServerContext, planCode: PaidPlan): Promise<CheckoutStart> {
-  const { orgId, userId } = tenantOf(ctx);
+export async function startCheckout(who: { orgId: string; userId: string }, planCode: PaidPlan): Promise<CheckoutStart> {
+  const { orgId, userId } = who;
 
   // What the company has now, and the plan asked for (read before Stripe is
   // called, so a refusal costs no API call).
-  const { current, plan } = await forBilling(ctx, async (db) => ({
+  const { current, plan } = await forBillingOf(orgId, async (db) => ({
     current: await readCompanyPlan(db, orgId),
     plan: await readPlan(db, planCode),
   }));
@@ -43,6 +43,6 @@ export async function startCheckout(ctx: ServerContext, planCode: PaidPlan): Pro
     cancelUrl: `${base}${BILLING_CANCELLED_PATH}`,
   });
 
-  await forBilling(ctx, (db) => recordCheckoutSession(db, { company: orgId, sessionId: session.id, plan: planCode, createdBy: userId }));
+  await forBillingOf(orgId, (db) => recordCheckoutSession(db, { company: orgId, sessionId: session.id, plan: planCode, createdBy: userId }));
   return { ok: true, plan, url: session.url };
 }

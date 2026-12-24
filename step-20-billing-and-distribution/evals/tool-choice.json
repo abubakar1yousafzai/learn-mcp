@@ -1,5 +1,5 @@
 {
-  "about": "Step 17 tool-choice eval set, with step 19's dashboard added: 32 realistic requests from Stockroom's sales manager and staff, each with the tool the model should call, the arguments that must match (only the ones the request fixes; other arguments are free), and the widget that tool shows. also_ok lists tools that are an acceptable second-best answer: they pass, but are counted so overlaps show up. connector: true marks the read-only cases run against the deployed server through the Claude API's MCP connector. Today, for dates in the requests, is 2026-12-18.",
+  "about": "Step 17 tool-choice eval set, with step 19's dashboard and step 20's plan added: 33 realistic requests from Stockroom's sales manager and staff, each with the tool the model should call, the arguments that must match (only the ones the request fixes; other arguments are free), and the widget that tool shows. also_ok lists tools that are an acceptable second-best answer: they pass, but are counted so overlaps show up. connector: true marks the read-only cases run against the deployed server through the Claude API's MCP connector. Today, for dates in the requests, is 2026-12-18.",
   "today": "2026-12-18",
   "cases": [
     { "id": 1, "persona": "manager", "prompt": "Show me all our orders from November 2026.", "tool": "list_orders", "args": { "from": "2026-11-01", "to": "2026-11-30" }, "widget": "ui://stockroom/orders-table.html", "connector": true },
@@ -33,6 +33,7 @@
     { "id": 29, "persona": "manager", "prompt": "We now invoice in Pakistani rupees. Change our currency to PKR.", "tool": "update_company_settings", "args": { "currency": "PKR" }, "widget": null, "connector": false },
     { "id": 30, "persona": "manager", "prompt": "Set our monthly revenue target in the sales playbook to $40,000.", "tool": "update_company_playbook", "args": { "monthly_revenue_target": 40000 }, "widget": null, "connector": false },
     { "id": 31, "persona": "manager", "prompt": "How did we do last quarter?", "tool": "show_dashboard", "args": { "period": "last_quarter" }, "widget": "ui://stockroom/dashboard.html", "connector": true },
-    { "id": 32, "persona": "staff", "prompt": "Show me my pending imports and my draft order.", "tool": "show_dashboard", "args": {}, "widget": "ui://stockroom/dashboard.html", "connector": false }
+    { "id": 32, "persona": "staff", "prompt": "Show me my pending imports and my draft order.", "tool": "show_dashboard", "args": {}, "widget": "ui://stockroom/dashboard.html", "connector": false },
+    { "id": 33, "persona": "staff", "prompt": "How many credits do we have left this month before we hit our limit?", "tool": "get_my_plan", "args": {}, "widget": "ui://stockroom/plan.html", "connector": false }
   ]
 }

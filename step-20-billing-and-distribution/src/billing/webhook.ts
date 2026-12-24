@@ -2,6 +2,7 @@ import { z } from "zod";
 import { companyForCheckoutSession } from "../db/billing-lookup";
 import { errorForLog } from "../db/log-error";
 import type { DbClient } from "../db/tenant";
+import { companyUsageOf } from "../state/company-usage-client";
 import { forBillingOf, planForLookupKey } from "./plans";
 import { checkoutSessionForSubscription, verifyStripeSignature } from "./stripe";
 
@@ -141,6 +142,15 @@ export async function handleStripeWebhook(request: Request): Promise<Response> {
     if (!company) return answer(200, "ignored_unknown_session", ids);
 
     const outcome = await forBillingOf(company, (db) => applyEvent(db, company, event));
+    // The plan check caches the plan in the company's CompanyUsage object for
+    // a few minutes: clear it, so the next call sees the new plan at once. A
+    // failure here is only logged: the cache expires on its own.
+    if (outcome.startsWith("applied")) {
+      const usage = companyUsageOf(company);
+      await usage.stub.forgetPlan(usage.owner).catch((error: unknown) =>
+        console.error(JSON.stringify({ event: "plan_cache_clear_failed", error: errorForLog(error) })),
+      );
+    }
     return answer(200, outcome, { ...ids, orgId: company });
   } catch (error) {
     if (error instanceof z.ZodError) return answer(400, "bad_request", { ...ids, reason: "the event's object is not the expected shape" });

@@ -47,6 +47,10 @@ export default defineConfig({
           WRITE_LIMIT_PER_MINUTE: "1000",
           // The same for reads (step 16); test/rate-limits.test.ts fills it.
           READ_LIMIT_PER_MINUTE: "1000",
+          // Step 20: every plan's credits times 1000 (Free 500,000), so no
+          // suite runs out. The billing tests fill a company's month
+          // themselves, from the limit get_my_plan reports.
+          PLAN_CREDIT_SCALE: "1000",
           // The run's branch as the owner, for test code only (seeding, and
           // checking what the connector can't do). The Worker's own code
           // never reads it.
