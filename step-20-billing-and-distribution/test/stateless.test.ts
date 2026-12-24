@@ -85,6 +85,7 @@ describe("tool contract", () => {
       "submit_draft",
       "update_company_playbook",
       "update_company_settings",
+      "upgrade_plan",
       "view_draft",
     ]);
 
@@ -102,6 +103,9 @@ describe("tool contract", () => {
     //   bulk_import_orders       queues new orders; the same file twice is two imports
     //   generate_sales_report    starts a new report run; twice is two reports
     //   approve_report           sends the approval; twice publishes once
+    //   upgrade_plan             makes a new Stripe Checkout session each time
+    //                            (openWorld: it calls Stripe); the plan itself
+    //                            changes only through Stripe's webhook
     const writes: Record<string, object> = {
       bulk_import_orders: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       generate_sales_report: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -116,6 +120,7 @@ describe("tool contract", () => {
       add_to_draft: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       clear_draft: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       submit_draft: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      upgrade_plan: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     };
     for (const tool of Object.values<any>(tools)) {
       expect(tool.title).toBeTruthy();

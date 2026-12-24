@@ -127,6 +127,8 @@ describe("the eval set against the server's tools/list", () => {
     const covered = new Set(cases.flatMap((c) => [c.tool, ...(c.also_ok ?? [])]));
     const missing = [...tools.keys()].filter((name) => !covered.has(name)).sort();
     // Admin-only bulk work, left to the manual pass. Add a case when a tool is added.
-    expect(missing).toEqual(["add_policy_document", "bulk_import_orders"]);
+    // Step 20: upgrade_plan too. Each call makes a real Stripe Checkout session,
+    // so it is tested by hand in each client, not in an eval run.
+    expect(missing).toEqual(["add_policy_document", "bulk_import_orders", "upgrade_plan"]);
   });
 });

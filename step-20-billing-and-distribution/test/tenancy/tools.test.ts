@@ -521,6 +521,36 @@ const ATTEMPTS: Record<string, Attempt> = {
     expect(JSON.stringify(result)).not.toContain(victim.admin.orgId);
   },
 
+  // Step 20: an upgrade naming the victim records a Checkout session for the
+  // attacker's own company only. Billing lives in the shared database for
+  // every company (0019), so both are checked there. Stripe is faked: no
+  // test calls it.
+  upgrade_plan: async (attacker, victim) => {
+    const realFetch = globalThis.fetch;
+    const fake = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.hostname !== "api.stripe.com") return realFetch(input, init);
+      if (url.pathname === "/v1/prices") return Response.json({ data: [{ id: "price_fake_team" }] });
+      const id = `cs_test_${crypto.randomUUID().replaceAll("-", "")}`;
+      return Response.json({ id, url: `https://checkout.stripe.com/c/pay/${id}` });
+    });
+    try {
+      const result = await noTrace(attacker, victim, "upgrade_plan", { plan: "team" });
+      expect(result.isError, JSON.stringify(result)).not.toBe(true);
+      const sessionId = /cs_test_[0-9a-f]+/.exec(result.structuredContent.checkout_url)?.[0];
+      const rows = await withOwnerDb(async (db) =>
+        (await db.query("select org_id from checkout_sessions where session_id = $1", [sessionId])).rows,
+      );
+      expect(rows).toEqual([{ org_id: attacker.admin.orgId }]);
+      const victimRows = await withOwnerDb(async (db) =>
+        (await db.query("select count(*)::int as n from checkout_sessions where org_id = $1", [victim.admin.orgId])).rows[0].n,
+      );
+      expect(victimRows).toBe(0);
+    } finally {
+      fake.mockRestore();
+    }
+  },
+
   remove_member: async (attacker, victim) => {
     const unknown = await tool(attacker.admin, "remove_member", { email: "nobody-at-all@example.com" });
     for (const person of [victim.admin, victim.member]) {

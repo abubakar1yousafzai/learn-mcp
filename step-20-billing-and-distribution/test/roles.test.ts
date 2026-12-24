@@ -61,7 +61,7 @@ describe("what the connector may do", () => {
     }
   });
 
-  it("may insert orders and order lines, save company settings and playbooks, replace policy documents, record imports, reports and events, and nothing else", async () => {
+  it("may insert orders and order lines, save company settings and playbooks, replace policy documents, record imports, reports, events and billing, and nothing else", async () => {
     const { rows } = await withOwnerDb((db) =>
       db.query<{ table_name: string; privilege_type: string }>(
         `select table_name, privilege_type from information_schema.role_table_grants
@@ -72,6 +72,14 @@ describe("what the connector may do", () => {
     expect(rows).toEqual([
       // Step 16 (0018): the audit log is append-only: insert, never update or delete.
       { table_name: "audit_log", privilege_type: "INSERT" },
+      // Step 20 (0019): upgrade_plan records each Checkout session, and the
+      // Stripe webhook marks it completed. Never deleted: it is the record
+      // the webhook finds the company by.
+      { table_name: "checkout_sessions", privilege_type: "INSERT" },
+      { table_name: "checkout_sessions", privilege_type: "UPDATE" },
+      // The webhook creates a company's plan row once, then changes it.
+      { table_name: "company_plans", privilege_type: "INSERT" },
+      { table_name: "company_plans", privilege_type: "UPDATE" },
       // update_company_playbook creates the row once, then replaces it (0012).
       { table_name: "company_playbook", privilege_type: "INSERT" },
       { table_name: "company_playbook", privilege_type: "UPDATE" },
@@ -104,6 +112,10 @@ describe("what the connector may do", () => {
       // moves it along and saves its totals (0015). No DELETE.
       { table_name: "sales_reports", privilege_type: "INSERT" },
       { table_name: "sales_reports", privilege_type: "UPDATE" },
+      // Step 20 (0019): the webhook records each Stripe event once, then its
+      // outcome. No DELETE.
+      { table_name: "stripe_events", privilege_type: "INSERT" },
+      { table_name: "stripe_events", privilege_type: "UPDATE" },
     ]);
   });
 });

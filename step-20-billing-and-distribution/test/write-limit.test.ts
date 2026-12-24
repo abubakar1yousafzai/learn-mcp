@@ -43,6 +43,8 @@ const WRITE_ARGS: Record<string, Record<string, unknown>> = {
   generate_sales_report: { end_month: "2999-01" },
   // A run id that isn't one: never found, nothing sent.
   approve_report: { run_id: "00000000-0000-4000-8000-000000000000" },
+  // Step 20: refused by the limit before any call to Stripe.
+  upgrade_plan: { plan: "team" },
 };
 
 beforeAll(async () => {
