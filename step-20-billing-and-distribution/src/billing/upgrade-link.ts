@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { errorForLog } from "../db/log-error";
 import { confirmationKey } from "../secrets";
-import { resolveTenant } from "../tenant/context";
+import { resolveEnvelope } from "../tenant/context";
 import { checkConfirmationKey } from "../tools/confirm";
 import { startCheckout } from "./checkout";
 import { billingMessage } from "./pages";
@@ -130,8 +130,9 @@ export async function handleUpgradeLink(request: Request): Promise<Response> {
   if (payload === null || payload === "expired") return notValid();
 
   // Authority at run time: is this user still an owner or admin of this
-  // company, right now? (D1, the same check every /mcp request makes.)
-  const tenant = await resolveTenant({ sub: payload.u, org_id: payload.o }, crypto.randomUUID());
+  // company, right now? resolveEnvelope reads the membership from D1, the
+  // same check background work makes before acting for a user.
+  const tenant = await resolveEnvelope({ orgId: payload.o, userId: payload.u, requestId: crypto.randomUUID() });
   if (!tenant || tenant.role !== "admin") {
     return billingMessage(
       "Only an admin can upgrade",
