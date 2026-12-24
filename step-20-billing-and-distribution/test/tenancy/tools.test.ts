@@ -534,7 +534,14 @@ const ATTEMPTS: Record<string, Attempt> = {
       const id = `cs_test_${crypto.randomUUID().replaceAll("-", "")}`;
       return Response.json({ id, url: `https://checkout.stripe.com/c/pay/${id}` });
     });
+    // The victim's own sessions, before and after. Not "none": the run the
+    // other way round leaves the victim a session of its own.
+    const victimSessions = async () =>
+      withOwnerDb(async (db) =>
+        (await db.query("select count(*)::int as n from checkout_sessions where org_id = $1", [victim.admin.orgId])).rows[0].n as number,
+      );
     try {
+      const before = await victimSessions();
       const result = await noTrace(attacker, victim, "upgrade_plan", { plan: "team" });
       expect(result.isError, JSON.stringify(result)).not.toBe(true);
       const sessionId = /cs_test_[0-9a-f]+/.exec(result.structuredContent.checkout_url)?.[0];
@@ -542,10 +549,7 @@ const ATTEMPTS: Record<string, Attempt> = {
         (await db.query("select org_id from checkout_sessions where session_id = $1", [sessionId])).rows,
       );
       expect(rows).toEqual([{ org_id: attacker.admin.orgId }]);
-      const victimRows = await withOwnerDb(async (db) =>
-        (await db.query("select count(*)::int as n from checkout_sessions where org_id = $1", [victim.admin.orgId])).rows[0].n,
-      );
-      expect(victimRows).toBe(0);
+      expect(await victimSessions()).toBe(before);
     } finally {
       fake.mockRestore();
     }
