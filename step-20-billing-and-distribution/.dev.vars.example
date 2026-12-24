@@ -1,0 +1,40 @@
+# Local values for `cf dev` and the tests. Copy this file to .dev.vars
+# (never committed) and fill it in.
+#
+# Signs Better Auth's sessions, cookies and OAuth state. Make a fresh random
+# value, for example with: npx auth secret
+# In production it is set with: npx cf workers secrets update BETTER_AUTH_SECRET
+BETTER_AUTH_SECRET=replace-with-a-long-random-value
+
+# Seals the confirmations of destructive tools (src/tools/confirm.ts): at
+# least 32 bytes, its own random value (not the one above). Make one with:
+#   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+# In production it is set with: npx cf workers secrets update CONFIRMATION_HMAC_KEY
+CONFIRMATION_HMAC_KEY=replace-with-a-different-long-random-value
+
+# Step 20: Stripe, TEST MODE ONLY. The secret key is on dashboard.stripe.com,
+# Developers, API keys, with "Test mode" on; it starts with sk_test_ (the
+# server and scripts/stripe-setup.ts refuse any other key). The webhook
+# signing secret starts with whsec_: for local runs it comes from
+# `stripe listen`, for the deployed Worker from the endpoint you add in the
+# dashboard (each has its own).
+# In production both are set with: npx cf workers secrets update <NAME>
+STRIPE_SECRET_KEY=sk_test_replace-with-your-test-secret-key
+STRIPE_WEBHOOK_SECRET=whsec_replace-with-your-webhook-signing-secret
+
+# Overrides the deployed URL in cloudflare.config.ts while you run locally.
+BETTER_AUTH_URL=http://localhost:8787
+
+# No database string here. Everything in this file becomes a binding of the
+# Worker, and the Worker reaches Neon only through its HYPERDRIVE binding.
+# The local Hyperdrive string goes in .env, the owner strings in
+# .env.migrate: see .env.example.
+
+# Step 17, only for npm run evals (the Claude API tool-choice eval). Leave
+# them out if you have no API credits: the script stops before any request.
+# ANTHROPIC_API_KEY costs a little per run. EVAL_MCP_TOKEN is an access
+# token for a TEST user of a TEST company on the server (from the MCP Inspector).
+# ANTHROPIC_API_KEY=your-anthropic-api-key
+# EVAL_MCP_URL=https://learn-mcp-step-20.your-subdomain.workers.dev/mcp
+# EVAL_MCP_TOKEN=a-test-users-access-token
+# EVAL_MODEL=claude-sonnet-5-5

@@ -1,0 +1,29 @@
+/* OrderForm: only its product lines; the rest is the shared library. */
+
+.line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6em auto auto;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.line-total {
+  min-width: 7em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.add {
+  justify-self: start;
+}
+
+/* Narrow chats: no room for the line total. The form's total is still there. */
+@media (max-width: 420px) {
+  .line {
+    grid-template-columns: minmax(0, 1fr) 5em auto;
+  }
+  .line-total {
+    display: none;
+  }
+}
