@@ -27,7 +27,7 @@ The script prints `ok` or `FAIL` for each rule, with the file and line of every 
 | `src/tools/` | One file per tool: its schema, description and handler |
 | `src/schemas/` | Zod schemas shared by tools, queues, the Workflow and widgets |
 | `src/sales/`, `src/reports/`, `src/imports/`, `src/events/`, `src/policies/`, `src/settings/`, `src/playbook/` | Business logic, called by tools with a connection from `src/db/` |
-| `src/state/` | The UserState Durable Object and the only code that reaches it |
+| `src/state/` | The UserState and CompanyUsage Durable Objects and the only code that reaches them |
 | `src/widgets/`, `widgets/src/` | The MCP Apps widget pages, and their React source |
 | `src/skills/`, `src/tasks/`, `src/extensions/` | Skills over MCP, Tasks and the extension plumbing |
 | `src/audit/`, `src/observability/` | The audit log, the per-call log line and the spans |
@@ -45,8 +45,8 @@ The script prints `ok` or `FAIL` for each rule, with the file and line of every 
 
 - **2a.** Only `src/tenant/names.ts` builds a name that starts with `org:` or `org_` (KV keys, Durable Object names, Workflow instance ids).
 - **2b.** Only `src/settings/settings.ts` and `src/playbook/playbook.ts` touch the `CONFIG_CACHE` KV namespace, and there every key is `tenantKey(...)` or a `key` variable set from `tenantKey(...)`.
-- **2c.** Only `src/state/user-state-client.ts` gets a Durable Object by name (`getByName`, `idFromName`).
-- **2d.** There, every name comes from `tenantObjectName()` or `userObjectName()`.
+- **2c.** Only `src/state/user-state-client.ts` and `src/state/company-usage-client.ts` get a Durable Object by name (`getByName`, `idFromName`).
+- **2d.** There, every name comes from `tenantObjectName()`, `userObjectName()` or `companyObjectName()`.
 
 **Why:** a name built by hand can leave the company out, or take it from tool input. With one builder, every key and object is per company by construction. Rule 2a alone isn't enough for KV: a key with no company in it at all (`CONFIG_CACHE.get("settings")`) has no `org:` to find, yet it would hand one company's cached settings to every other. Rule 2b catches that.
 

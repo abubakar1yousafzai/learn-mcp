@@ -51,7 +51,7 @@ for dir in src src/db src/tenant src/tools src/schemas src/state src/widgets src
   [ -d "$dir" ] || error "folder $dir is missing"
 done
 for file in src/db/tenant.ts src/db/router.ts src/db/client.ts src/tenant/names.ts src/settings/settings.ts src/playbook/playbook.ts \
-  src/state/user-state-client.ts src/secrets.ts src/schemas/events.ts src/schemas/reports.ts; do
+  src/state/user-state-client.ts src/state/company-usage-client.ts src/secrets.ts src/schemas/events.ts src/schemas/reports.ts; do
   [ -f "$file" ] || error "file $file is missing"
 done
 if [ "$errors" -gt 0 ]; then
@@ -172,18 +172,18 @@ else
     echo "ok   [$name2b]"
   fi
 fi
-rule "2c only src/state/user-state-client.ts gets a Durable Object by name" \
+rule "2c only src/state/user-state-client.ts and src/state/company-usage-client.ts get a Durable Object by name" \
   "\.(getByName|idFromName)\(" \
-  "src/state/user-state-client.ts" src
+  "src/state/user-state-client.ts src/state/company-usage-client.ts" src
 # ...and there, only with a name from the tenant helpers: every such line
-# must call tenantObjectName( or userObjectName(.
-name2c="2d Durable Object names come from tenantObjectName or userObjectName"
+# must call tenantObjectName(, userObjectName( or companyObjectName(.
+name2c="2d Durable Object names come from tenantObjectName, userObjectName or companyObjectName"
 search_failed=0
-found2c=$(search "\.(getByName|idFromName)\(" src/state/user-state-client.ts)
+found2c=$(search "\.(getByName|idFromName)\(" src/state/user-state-client.ts src/state/company-usage-client.ts)
 if [ "$search_failed" -ne 0 ] || [ -z "$found2c" ]; then
-  error "[$name2c] found no getByName in src/state/user-state-client.ts: the pattern no longer matches the code"
+  error "[$name2c] found no getByName in its allowed files: the pattern no longer matches the code"
 else
-  bad2c=$(printf '%s\n' "$found2c" | grep -vE '(tenantObjectName|userObjectName)\(' || true)
+  bad2c=$(printf '%s\n' "$found2c" | grep -vE '(tenantObjectName|userObjectName|companyObjectName)\(' || true)
   if [ -n "$bad2c" ]; then
     printf '%s\n' "$bad2c" | sed "s|^|FAIL [$name2c] |"
     violations=$((violations + 1))
