@@ -1,3 +1,4 @@
+import { planCodeSchema } from "./plan";
 import { z } from "zod";
 import { tenantEnvelopeSchema } from "../tenant/names";
 import { REPORT_PAGE_SIZE } from "./report-status";
@@ -34,6 +35,10 @@ export const reportParamsSchema = z.strictObject({
   // it reads anything (a report over more than 12 months, started as an MCP
   // task). The tool counted these when it started the run.
   confirm: z.strictObject({ months: z.number().int().positive(), orders: z.number().int().nonnegative() }).optional(),
+  // Step 20: the company's plan when the run was started, so the run can stop
+  // if a cancellation leaves a smaller plan (src/billing/plan-check.ts,
+  // planEndedSince). Absent on runs started before step 20.
+  plan: planCodeSchema.optional(),
 });
 export type ReportParams = z.infer<typeof reportParamsSchema>;
 

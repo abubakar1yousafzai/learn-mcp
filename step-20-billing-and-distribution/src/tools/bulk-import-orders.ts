@@ -8,6 +8,7 @@ import { markImportFailed, recordImport } from "../imports/store";
 import { errorForLog } from "../db/log-error";
 import { IMPORT_COLUMNS, IMPORT_LIMITS, type ImportStarted, importStartedSchema as outputSchema } from "../schemas/imports";
 import { tenantOf } from "../tenant/context";
+import { loadPlan } from "../billing/plan-check";
 import { confirmationTokenField } from "./confirm";
 import { forbidden, storageError, toolError } from "./errors";
 import { checkWriteLimit } from "./write-limit";
@@ -80,7 +81,10 @@ export function registerBulkImportOrders(server: McpServer): void {
       if (!parsed.ok) return toolError(`Nothing was imported. ${parsed.error}`);
 
       const importId = crypto.randomUUID();
-      const messages = importMessages(ctx, importId, parsed.rows);
+      // Step 20: the plan it starts on, so the consumer can stop if the
+      // subscription is cancelled while the rows wait. Already cached by the
+      // plan check that let this call through.
+      const messages = importMessages(ctx, importId, parsed.rows, (await loadPlan(ctx)).effective);
 
       // Recorded first, so the consumer always finds the import its messages name.
       try {

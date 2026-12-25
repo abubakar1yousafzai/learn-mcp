@@ -1,14 +1,20 @@
 import { env, exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { forBillingOf, readCompanyPlan, recordCheckoutSession } from "../src/billing/plans";
 import { hmacHex, SIGNATURE_TOLERANCE_SECONDS, verifyStripeSignature } from "../src/billing/stripe";
 import { applyEvent, type StripeEvent } from "../src/billing/webhook";
 import { BASE, setRole, signUpAndGetToken } from "./auth-helpers";
 import { callTool } from "./mcp-call";
+import { withOwnerDb } from "./owner-db";
 
 // Step 20, prompt 3: Stripe's webhook. No test calls Stripe: events are made
 // up here and signed with the made-up secret from vitest.config.ts, the way
-// Stripe signs real ones. (Prompt 5 adds the full set of billing attack tests.)
+// Stripe signs real ones. The usage limit and cancellations of queued work are
+// in test/billing.test.ts.
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const SECRET = env.STRIPE_WEBHOOK_SECRET;
 let counter = 0;
@@ -104,6 +110,20 @@ describe("the webhook changes the plan of the company in its own record", () => 
     expect(await response.json()).toMatchObject({ outcome: "ignored_unknown_session" });
   });
 
+  it("the same signed event delivered twice through the webhook changes the plan once", async () => {
+    const { company, sessionId } = await companyWithSession("team");
+    const raw = JSON.stringify(completed(sessionId));
+    const first = await postWebhook(raw, await signed(raw));
+    const again = await postWebhook(raw, await signed(raw)); // Stripe's retry: same body, new signature
+    expect(await first.json()).toMatchObject({ outcome: "applied" });
+    expect(await again.json()).toMatchObject({ outcome: "duplicate" });
+    const recorded = await withOwnerDb(
+      async (db) => (await db.query("select count(*)::int as n from stripe_events where event_id = $1", [JSON.parse(raw).id])).rows[0].n,
+    );
+    expect(recorded).toBe(1);
+    expect(await planOf(company)).toMatchObject({ effective: "team", status: "active" });
+  });
+
   it("applies the same event once", async () => {
     const { company, sessionId } = await companyWithSession();
     const once = completed(sessionId);
@@ -141,11 +161,25 @@ describe("the webhook changes the plan of the company in its own record", () => 
 });
 
 describe("upgrade_plan", () => {
-  it("refuses a member who isn't an owner or admin, before calling Stripe", async () => {
+  it("refuses a member who isn't an owner or admin, before calling Stripe or recording anything", async () => {
     const member = await signUpAndGetToken("Billing Member");
     await setRole(member, "member");
+    const realFetch = globalThis.fetch;
+    const stripeCalls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (new URL(url).hostname === "api.stripe.com") stripeCalls.push(url);
+      return realFetch(input, init);
+    });
+
     const result = await callTool(member, "upgrade_plan", { plan: "team" });
     expect(result.isError).toBe(true);
-    expect(result.content[0].text).toMatch(/permission|admin/i);
+    expect(result.content[0].text).toMatch(/^403 Forbidden: only company admins can upgrade the company's plan/);
+    expect(stripeCalls).toEqual([]);
+    const sessions = await withOwnerDb(
+      async (db) => (await db.query("select count(*)::int as n from checkout_sessions where org_id = $1", [member.orgId])).rows[0].n,
+    );
+    expect(sessions).toBe(0);
+    expect((await planOf(member.orgId)).effective).toBe("free");
   });
 });

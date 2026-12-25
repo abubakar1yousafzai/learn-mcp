@@ -1,3 +1,4 @@
+import { planCodeSchema } from "./plan";
 import { z } from "zod";
 import { tenantEnvelopeSchema } from "../tenant/names";
 
@@ -41,6 +42,10 @@ export const importMessageSchema = z.strictObject({
   tenant: tenantEnvelopeSchema,
   importId: z.uuid(),
   rows: z.array(importRowSchema).min(1).max(IMPORT_LIMITS.rowsPerMessage),
+  // Step 20: the company's plan when the import was started, so the consumer
+  // can stop if a cancellation leaves a smaller plan. Absent on messages
+  // queued before step 20.
+  plan: planCodeSchema.optional(),
 });
 export type ImportMessage = z.infer<typeof importMessageSchema>;
 

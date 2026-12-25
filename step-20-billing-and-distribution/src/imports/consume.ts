@@ -6,6 +6,7 @@ import { publishEvents } from "../events/publish";
 import { createOrder, OrderRefused } from "../sales/create-order";
 import type { TenantEnvelope } from "../tenant/names";
 import { type ImportMessage, type ImportRow, importMessageSchema } from "../schemas/imports";
+import { planEndedReason, planEndedSince } from "../billing/plan-check";
 import { resolveEnvelope } from "../tenant/context";
 import { checkRow } from "./rows";
 
@@ -57,7 +58,7 @@ async function consumeImportMessage(body: unknown, attempts: number): Promise<Ou
     log("import_message_malformed", { issues: parsed.error.issues.length });
     return "ack";
   }
-  const { tenant: envelope, importId, rows } = parsed.data;
+  const { tenant: envelope, importId, rows, plan: startedOn } = parsed.data;
   const ids = { importId, orgId: envelope.orgId, userId: envelope.userId, requestId: envelope.requestId, attempts };
 
   // Authority right before writing: the user's membership and role now, read
@@ -67,6 +68,17 @@ async function consumeImportMessage(body: unknown, attempts: number): Promise<Ou
     tenant = await resolveEnvelope(envelope);
   } catch (error) {
     log("import_retry", { ...ids, stage: "membership", error: errorForLog(error) });
+    return "retry";
+  }
+
+  // Step 20, the same rule for the plan: is the company still on the plan
+  // this import was started on? A cancellation while the rows waited means
+  // the rest is not imported on a plan the company no longer has.
+  let planNow: Awaited<ReturnType<typeof planEndedSince>>;
+  try {
+    planNow = await planEndedSince(envelope.orgId, startedOn);
+  } catch (error) {
+    log("import_retry", { ...ids, stage: "plan", error: errorForLog(error) });
     return "retry";
   }
 
@@ -80,6 +92,13 @@ async function consumeImportMessage(body: unknown, attempts: number): Promise<Ou
       const { database } = await placementOf(envelope.orgId);
       await withTenant(envelope.orgId, (db) => refuseImport(db, envelope.orgId, envelope.userId, importId, reason), database);
       log("import_refused", { ...ids, reason: !tenant ? "not_a_member" : "not_an_admin" });
+      return "ack";
+    }
+
+    if (planNow !== null && startedOn !== undefined) {
+      const reason = planEndedReason(startedOn, planNow, "import");
+      await withTenant(tenant.orgId, (db) => refuseImport(db, tenant.orgId, envelope.userId, importId, reason), tenant.database);
+      log("import_refused", { ...ids, reason: "plan_ended", startedOn, planNow });
       return "ack";
     }
 

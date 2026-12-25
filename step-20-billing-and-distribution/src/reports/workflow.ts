@@ -13,6 +13,7 @@ import {
   type ReportParams,
   reportParamsSchema,
 } from "../schemas/reports";
+import { planEndedReason, planEndedSince } from "../billing/plan-check";
 import { resolveEnvelope } from "../tenant/context";
 import { answerConfirmation, askConfirmation, finishReport, readOrdersPage, saveReport, startReport, stopReport } from "./store";
 import { computeTotals, summarize } from "./totals";
@@ -43,6 +44,8 @@ import { computeTotals, summarize } from "./totals";
 // Steps:
 //   check-starter          D1: is the starter still a member of the company?
 //   refuse-report          (only if not) Neon: record the refusal, stop
+//   check-plan             Neon (step 20): is the company still on the plan
+//                          the run was started on? If not, refuse-report
 //   open-report            Neon: the report row, status running
 //   (step 14, only for a report over more than 12 months started as a task)
 //   ask-confirmation       Neon: status awaiting_confirmation (input_required)
@@ -111,6 +114,20 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
       return { status: "refused", reportId: p.reportId, reason };
     }
 
+    // 1b. Step 20, the same rule for the plan: a subscription cancelled while
+    // the run waited means it is not built on a plan the company no longer
+    // has. Read from Neon, never the cache.
+    // Why it is idempotent: it only reads; refusing writes only over "running".
+    const planNow = await step.do("check-plan", DB_STEP, () => planEndedSince(p.tenant.orgId, p.plan));
+    if (planNow !== null && p.plan !== undefined) {
+      const reason = planEndedReason(p.plan, planNow, "report");
+      await step.do("refuse-report-plan", DB_STEP, async () => {
+        await stopReport(database, p, "refused", reason);
+        log("report_refused", { ...ids, reason: "plan_ended", startedOn: p.plan, planNow });
+      });
+      return { status: "refused", reportId: p.reportId, reason };
+    }
+
     // 2. The report row. Why it is idempotent: insert-or-update on the
     // report's key (org_id, report_id), and the update only touches a report
     // that is still running. A second run finds the row and leaves it.
@@ -172,11 +189,19 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
         log("report_refused", { ...ids, reason: "not_a_member", stage: "save" });
         return "refused_starter_left";
       }
+      // Step 20: and the plan, again, right before the write.
+      const endedNow = await planEndedSince(p.tenant.orgId, p.plan);
+      if (endedNow !== null && p.plan !== undefined) {
+        await stopReport(database, p, "refused", planEndedReason(p.plan, endedNow, "report"));
+        log("report_refused", { ...ids, reason: "plan_ended", stage: "save" });
+        return "refused_plan_ended";
+      }
       const status = await saveReport(database, p, report.totals, report.summary);
       log("report_saved", { ...ids, status, lines: lines.length, orders: report.totals.orders });
       return status;
     });
     if (saved === "refused_starter_left") return { status: "refused", reportId: p.reportId, reason: leftReason };
+    if (saved === "refused_plan_ended") return { status: "refused", reportId: p.reportId, reason: "Stopped: the company's plan ended before the report was saved. Nothing was saved." };
     if (saved !== "awaiting_approval") {
       // The report was no longer running (stopped by something else first).
       // Nothing to undo: say what it is instead.

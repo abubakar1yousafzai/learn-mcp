@@ -1,3 +1,4 @@
+import type { PlanCode } from "../billing/plans";
 import { env } from "cloudflare:workers";
 import type { ServerContext } from "@modelcontextprotocol/server";
 import { inSpan } from "../observability/span";
@@ -11,11 +12,11 @@ import { IMPORT_LIMITS, type ImportMessage, type ImportRow } from "../schemas/im
 // token (company, user, request), never anything from tool input, so the
 // consumer knows whose import it is and re-checks that user before writing.
 
-export function importMessages(ctx: ServerContext, importId: string, rows: ImportRow[]): ImportMessage[] {
+export function importMessages(ctx: ServerContext, importId: string, rows: ImportRow[], plan?: PlanCode): ImportMessage[] {
   const tenant = tenantEnvelope(ctx);
   const messages: ImportMessage[] = [];
   for (let start = 0; start < rows.length; start += IMPORT_LIMITS.rowsPerMessage) {
-    messages.push({ tenant, importId, rows: rows.slice(start, start + IMPORT_LIMITS.rowsPerMessage) });
+    messages.push({ tenant, importId, rows: rows.slice(start, start + IMPORT_LIMITS.rowsPerMessage), ...(plan ? { plan } : {}) });
   }
   return messages;
 }

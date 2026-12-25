@@ -1,3 +1,4 @@
+import { loadPlan } from "../billing/plan-check";
 import { env } from "cloudflare:workers";
 import type { ServerContext } from "@modelcontextprotocol/server";
 import { errorForLog } from "../db/log-error";
@@ -109,7 +110,10 @@ export async function startReportRun(
 ): Promise<{ runId: string }> {
   const { orgId, userId } = tenantOf(ctx);
   const runId = crypto.randomUUID();
-  const params: ReportParams = { tenant: tenantEnvelope(ctx), reportId: runId, ...period, ...(confirm ? { confirm } : {}) };
+  // Step 20: the plan it starts on (cached by the plan check that let this
+  // call through), so the run can stop if the subscription is cancelled.
+  const { effective: plan } = await loadPlan(ctx);
+  const params: ReportParams = { tenant: tenantEnvelope(ctx), reportId: runId, ...period, ...(confirm ? { confirm } : {}), plan };
 
   // Recorded first, so get_report_status finds the run from the very first
   // moment, before Workflows has even started it.

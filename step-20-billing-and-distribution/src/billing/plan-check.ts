@@ -82,6 +82,32 @@ export async function readPlanLimits(orgId: string): Promise<PlanLimits> {
   });
 }
 
+// ---- Authority at run time, for background work ----------------------------
+
+// Bigger is more: a report or import started on Team may finish on Team or
+// Business, never on Free.
+const PLAN_RANK: Record<PlanCode, number> = { free: 0, team: 1, business: 2 };
+
+// For a report or import that was queued on a paid plan: the plan the company
+// is on NOW, read from Neon (never the cache), if it is smaller than the one
+// the work was started on; otherwise null. Called right before each
+// consequential step, like the membership re-check, because a subscription
+// can be cancelled while the work waits. Work started on Free, or recorded
+// before step 20 (no plan), has nothing to lose: null.
+export async function planEndedSince(orgId: string, startedOn: PlanCode | undefined): Promise<PlanCode | null> {
+  if (startedOn === undefined || startedOn === "free") return null;
+  const now = await readPlanLimits(orgId);
+  return PLAN_RANK[now.effective] < PLAN_RANK[startedOn] ? now.effective : null;
+}
+
+export function planEndedReason(startedOn: PlanCode, now: PlanCode, what: "report" | "import"): string {
+  return (
+    `Stopped: this ${what} was started on the company's ${startedOn} plan, which has ended (the company is on ${now} now), ` +
+    `so it was not finished. ${what === "report" ? "Nothing was saved." : "Rows not yet saved were not imported."} ` +
+    "Start it again on the current plan if it still fits."
+  );
+}
+
 // The next plan up, for an upgrade link. Moving from Team to Business changes
 // a running subscription, which a new Checkout would duplicate, so only Free
 // gets a link (upgrade_plan refuses the same way).
