@@ -1,0 +1,446 @@
+/* The library's styles. Every class starts with w-, and every colour, font
+ * and radius is a token from ../theme.css, which follows the host's theme.
+ * Text always wears the text colours; only the marks carry --w-series. */
+
+/* ---- panel ---- */
+
+.w-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.w-title,
+.w-subtitle {
+  margin: 0;
+  font-size: inherit;
+  font-weight: var(--w-strong);
+}
+
+.w-subtitle {
+  margin-bottom: 6px;
+}
+
+.w-note {
+  margin: 8px 0 0;
+}
+
+.w-pill {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid var(--w-border);
+  border-radius: 999px;
+  background: var(--w-bg-muted);
+  color: var(--w-text-muted);
+  font-size: var(--w-font-size-small);
+  white-space: nowrap;
+}
+
+.w-pill.is-good {
+  color: var(--w-success);
+}
+
+.w-pill.is-bad {
+  color: var(--w-danger);
+}
+
+/* Blocks side by side when there is room, one under another when not. */
+.w-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 12px;
+}
+
+/* ---- controls ---- */
+
+.w-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.w-button,
+.w-segmented button,
+.w-input {
+  padding: 5px 12px;
+  border: 1px solid var(--w-border);
+  border-radius: var(--w-radius);
+  background: var(--w-bg);
+  color: var(--w-text);
+  font: inherit;
+}
+
+.w-button,
+.w-segmented button {
+  cursor: pointer;
+}
+
+.w-button.is-primary {
+  border-color: transparent;
+  background: var(--color-background-inverse, var(--w-text));
+  color: var(--color-text-inverse, var(--w-bg));
+  font-weight: var(--w-strong);
+}
+
+.w-segmented {
+  display: inline-flex;
+  border: 1px solid var(--w-border);
+  border-radius: var(--w-radius);
+  overflow: hidden;
+}
+
+.w-segmented button {
+  border: 0;
+  border-radius: 0;
+}
+
+.w-segmented button + button {
+  border-left: 1px solid var(--w-border);
+}
+
+.w-segmented button[aria-pressed="true"] {
+  background: var(--w-bg-muted);
+  font-weight: var(--w-strong);
+}
+
+.w-button:disabled,
+.w-segmented button:disabled,
+.w-input:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.w-button:focus-visible,
+.w-segmented button:focus-visible,
+.w-input:focus-visible,
+.w-table th button:focus-visible,
+.w-hit:focus-visible,
+.w-bar-row:focus-visible {
+  outline: 2px solid var(--w-focus);
+  outline-offset: 2px;
+}
+
+.w-segmented button:focus-visible {
+  outline-offset: -2px;
+}
+
+/* ---- KPI card ---- */
+
+.w-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.w-kpi {
+  padding: 8px 10px;
+  border-radius: var(--w-radius);
+  background: var(--w-bg-muted);
+}
+
+.w-kpi dd {
+  margin: 0;
+}
+
+.w-kpi-label,
+.w-kpi-change {
+  color: var(--w-text-muted);
+  font-size: var(--w-font-size-small);
+}
+
+.w-kpi-value {
+  font-size: 18px;
+  font-weight: var(--w-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.w-kpi-change.is-up span {
+  color: var(--w-success);
+}
+
+.w-kpi-change.is-down span {
+  color: var(--w-danger);
+}
+
+/* ---- table ---- */
+
+/* At most about twelve rows visible; the rest scroll inside the widget, so
+ * a 50-row page doesn't push the chat a screen down. */
+.w-table-scroll {
+  max-height: 420px;
+  overflow: auto;
+}
+
+.w-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.w-table th,
+.w-table td {
+  padding: 6px 10px;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--w-border);
+}
+
+.w-table .w-wrap {
+  min-width: 10ch;
+  white-space: normal;
+}
+
+.w-table .w-num {
+  text-align: right;
+}
+
+.w-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--w-bg-muted);
+  font-weight: var(--w-strong);
+}
+
+.w-table th button {
+  all: unset;
+  cursor: pointer;
+  color: inherit;
+}
+
+.w-table tbody tr:hover {
+  background: var(--w-bg-muted);
+}
+
+/* ---- chart ---- */
+
+.w-plot {
+  position: relative;
+  width: 100%;
+}
+
+.w-plot svg {
+  display: block;
+  overflow: visible;
+}
+
+.w-grid-line {
+  stroke: var(--w-border);
+  stroke-width: 1;
+}
+
+.w-axis {
+  fill: var(--w-text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.w-mark {
+  fill: var(--w-series);
+  background: var(--w-series);
+}
+
+.w-mark.is-active {
+  opacity: 0.8;
+}
+
+/* An estimate is an outline, not a fill: different in shape, not only in colour. */
+.w-mark.is-estimate {
+  fill: transparent;
+  stroke: var(--w-series);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+  pointer-events: none;
+}
+
+.w-legend {
+  display: flex;
+  gap: 16px;
+  font-size: var(--w-font-size-small);
+}
+
+.w-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--w-series);
+  border-radius: 2px;
+  background: var(--w-series);
+}
+
+.w-swatch.is-estimate {
+  border-style: dashed;
+  background: transparent;
+}
+
+.w-hit {
+  fill: transparent;
+  cursor: default;
+}
+
+.w-hit:focus:not(:focus-visible),
+.w-bar-row:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.w-tooltip {
+  position: absolute;
+  z-index: 2;
+  width: 160px;
+  padding: 6px 8px;
+  border: 1px solid var(--w-border);
+  border-radius: var(--w-radius);
+  background: var(--w-bg);
+  box-shadow: var(--shadow-md, 0 2px 8px rgb(0 0 0 / 0.15));
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.w-tooltip.is-inline {
+  top: calc(100% + 2px);
+  right: 0;
+}
+
+.w-bars {
+  display: grid;
+  gap: 2px;
+}
+
+.w-bar-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(6ch, 34%) 1fr auto;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 0;
+  border-radius: 4px;
+}
+
+.w-bar-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.w-bar-track {
+  display: block;
+  height: 16px;
+}
+
+/* Thin (16px), square at the baseline, 4px rounded at the data end. */
+.w-bar {
+  display: block;
+  height: 100%;
+  min-width: 1px;
+  border-radius: 0 4px 4px 0;
+}
+
+.w-bar-value {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Compact: the bar on its own line under the name and number. */
+.w-bars.is-compact .w-bar-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 8px;
+}
+
+.w-bars.is-compact .w-bar-track {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  height: 6px;
+}
+
+/* ---- form ---- */
+
+.w-form {
+  display: grid;
+  gap: 12px;
+}
+
+.w-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.w-field-label {
+  margin-bottom: 4px;
+  padding: 0;
+  font-weight: var(--w-strong);
+}
+
+.w-input {
+  min-width: 0;
+  padding: 6px 8px;
+}
+
+.w-hint {
+  margin: 0;
+  font-size: var(--w-font-size-small);
+}
+
+.w-form-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 8px;
+  border-top: 1px solid var(--w-border);
+}
+
+.w-form p {
+  margin: 0;
+}
+
+/* ---- report ---- */
+
+/* A track and a fill. Indeterminate (no page count yet) slides. */
+.w-progress {
+  height: 8px;
+  margin: 6px 0 4px;
+  border-radius: 999px;
+  background: var(--w-bg-muted);
+  overflow: hidden;
+}
+
+.w-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--w-series);
+  transition: width 300ms ease;
+}
+
+.w-progress.is-indeterminate .w-progress-fill {
+  width: 30%;
+  animation: w-slide 1.2s ease-in-out infinite;
+}
+
+@keyframes w-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .w-progress-fill {
+    transition: none;
+  }
+  .w-progress.is-indeterminate .w-progress-fill {
+    width: 100%;
+    opacity: 0.4;
+    animation: none;
+  }
+}

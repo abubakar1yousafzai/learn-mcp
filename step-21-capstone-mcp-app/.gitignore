@@ -1,0 +1,12 @@
+# wrangler files
+.wrangler
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example
+.cloudflare/
+node_modules/
+
+# Hyperdrive requests: they hold the connector role's password
+hyperdrive.json
+hyperdrive-*.json

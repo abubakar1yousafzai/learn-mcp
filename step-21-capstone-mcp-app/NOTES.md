@@ -1,0 +1,184 @@
+# Step 21 notes: Stockroom Inventory
+
+Live `/mcp` URL: not deployed yet (added at the production deploy, instruction 7).
+
+## Product and client
+
+Stockroom's customers (small distributors and retailers) already use its sales assistant and now want inventory and purchasing in the same place. **Stockroom Inventory** lets a company's staff check stock, record what came in and went out, and build purchase orders by asking Claude or ChatGPT, while a manager approves every purchase order before it goes to a supplier. The right screen (stock table, reorder form, purchase-order card or dashboard) appears in the chat from what the user asks.
+
+Decisions from the design interview (2026-12-26):
+
+| Question | Decision |
+| --- | --- |
+| Product | Stockroom Inventory |
+| Stock locations | One stockroom per company, so no locations table |
+| Purchase-order approval | Every purchase order is approved by a manager before it is sent |
+| Sending a purchase order | The app marks it sent and shows the purchase-order card. The manager forwards it to the supplier. No email |
+| Late deliveries | Reminders stay in the app: the order is marked overdue, written to the audit log and shown on the dashboard. No email |
+| Search by meaning | Return rules and the product catalog |
+
+## Tenants and roles
+
+- **Company (tenant):** a Better Auth organization. The company comes only from the verified token, chosen when the user connects. No tool, resource or prompt takes a company or user ID.
+- **Roles:**
+
+| Role | Better Auth role | Can do |
+| --- | --- | --- |
+| `manager` | `owner` or `admin` | Everything staff can, plus approve, reject and cancel purchase orders, edit products and suppliers, upload return rules, manage members and settings |
+| `staff` | `member` | Look up stock and products, record stock movements, build and submit purchase orders, receive deliveries |
+
+- The role is mapped in one place, the tenant module (`toRole` in `src/tenant/context.ts`: owner or admin is `manager`, anything else `staff`; `storedRoleFor` maps back when inviting).
+- Membership and role are re-checked against the database on every request, so a removal or demotion takes effect on the next call.
+- The approval Workflow re-checks the approver's current role right before it marks an order approved.
+- **Tier:** shared tables with row-level security for every company. No dedicated database (see extras left out).
+- **Joining a company:** a manager invites by email, and only a verified email can accept an invitation (Better Auth's `requireEmailVerificationOnInvitation`, the step 16 rule). Staff whose company has an identity provider sign in through it with SSO (extra 4), which verifies the email.
+
+## Neon tables
+
+A new Neon project for Stockroom Inventory, with one branch per environment (dev, staging, production). The schema is in third normal form. Every table has `org_id`, row-level security is forced with `USING` and `WITH CHECK` on `current_setting('app.tenant_id', true)`, the company is set per transaction through one helper, the Worker connects as a role without `BYPASSRLS`, and foreign keys include `org_id` so a row can never point at another company's row.
+
+| Table | Holds | Key columns |
+| --- | --- | --- |
+| `tenants` | Each company's tier | `org_id`, `tier` (always `shared` for now) |
+| `company_settings` | Per-company settings | reminder interval in days, default supplier lead time |
+| `audit_log` | Who did what | actor, action, target, request ID, time |
+| `suppliers` | A company's suppliers | name (unique per company), contact email and phone, lead time in days, note |
+| `products` | The catalog | SKU (unique per company), name, description, unit, unit cost in cents, reorder point, reorder quantity, preferred supplier, active, catalog embedding `vector(1024)` |
+| `stock_movements` | Every change to stock | product, signed quantity, kind (`receipt`, `issue`, `adjustment`, `count`), reason, note, purchase order (for receipts), idempotency key (unique per company), created by |
+| `stock_levels` (view) | Stock on hand per product | the sum of a product's movements, `security_invoker` so row-level security still applies |
+| `purchase_orders` | Orders to suppliers | number (unique per company), supplier, status (`submitted`, `approved`, `sent`, `overdue`, `received`, `rejected`, `cancelled`), created by, approved by, Workflow run ID, expected delivery date, note |
+| `purchase_order_lines` | What each order buys | order, product (unique per order), quantity, unit cost in cents |
+| `rule_documents` | Uploaded return-rule documents | title, version, uploaded by |
+| `rule_passages` | Return rules split for search | document, first and last line, text, embedding `vector(1024)` |
+
+Stock on hand is never stored as a number that tools overwrite. It is derived from movements, so two staff recording at once can't lose an update, and every change has a reason and an author.
+
+## Tools
+
+All inputs and outputs are Zod 4 schemas wrapped in `z.object(...)`. Every tool returns structured content with a short text summary, and errors say what went wrong and what to do next.
+
+| Tool | Who | Annotations | Screen | What it does |
+| --- | --- | --- | --- | --- |
+| `find_products` | staff, manager | `readOnlyHint` | none | Finds products by SKU, name or meaning ("something waterproof"), citing the SKU, or says nothing matched |
+| `list_stock_levels` | staff, manager | `readOnlyHint` | stock table | Stock on hand, paginated, with a low-stock filter |
+| `list_suppliers` | staff, manager | `readOnlyHint` | none | The company's suppliers, paginated |
+| `list_purchase_orders` | staff, manager | `readOnlyHint` | none | Orders by status (open, overdue, received), paginated |
+| `get_purchase_order` | staff, manager | `readOnlyHint` | purchase-order card | One order with its lines and approval status |
+| `open_reorder_form` | staff, manager | `readOnlyHint` | reorder form | A form prefilled with low-stock products and their reorder quantities |
+| `show_inventory_dashboard` | staff, manager | `readOnlyHint` | KPI dashboard | Stock value, low-stock count, open and overdue orders |
+| `search_return_rules` | staff, manager | `readOnlyHint` | none | Answers from the return rules, citing document and line, or abstains below the threshold |
+| `view_po_draft` | staff, manager | `readOnlyHint` | none | The caller's purchase-order draft |
+| `list_my_companies` | staff, manager | `readOnlyHint` | none | The caller's companies and role |
+| `list_company_members` | staff, manager | `readOnlyHint` | none | Members of the caller's company |
+| `get_company_settings` | staff, manager | `readOnlyHint` | none | The company's settings |
+| `record_stock_movement` | staff, manager | `destructiveHint: false` | none | Records an issue, adjustment or count, with a reason; an idempotency key stops a retry counting twice |
+| `add_to_po_draft` | staff, manager | `destructiveHint: false` | none | Adds or changes a line in the caller's draft |
+| `clear_po_draft` | staff, manager | `destructiveHint: true` (the draft only) | none | Empties the caller's draft |
+| `submit_po_draft` | staff, manager | `destructiveHint: false` | purchase-order card | Turns the draft into a submitted order and starts the approval Workflow |
+| `create_purchase_order` | staff, manager | `destructiveHint: false` | purchase-order card | Creates a submitted order from the reorder form and starts the approval Workflow |
+| `receive_purchase_order` | staff, manager | `idempotentHint: true` | purchase-order card | Records the delivery as receipt movements and tells the Workflow; receiving twice does nothing |
+| `approve_purchase_order` | manager | `destructiveHint: false`, elicitation confirmation | purchase-order card | Approves an order (it commits money), then the Workflow marks it sent |
+| `reject_purchase_order` | manager | `destructiveHint: false`, elicitation confirmation | purchase-order card | Rejects an order with a reason |
+| `cancel_purchase_order` | manager | `destructiveHint: true`, elicitation confirmation | purchase-order card | Cancels an order that is not yet received |
+| `upsert_product` | manager | `idempotentHint: true` | none | Adds or updates a product and its catalog embedding |
+| `upsert_supplier` | manager | `idempotentHint: true` | none | Adds or updates a supplier |
+| `add_return_rules_document` | manager | `idempotentHint: true` | none | Uploads or replaces a return-rules document and embeds its passages |
+| `invite_member` | manager | `destructiveHint: false` | none | Invites a person as staff or manager |
+| `remove_member` | manager | `destructiveHint: true`, elicitation confirmation | none | Removes a member |
+| `update_company_settings` | manager | `idempotentHint: true`, elicitation confirmation | none | Changes the company's settings |
+
+No tool has `openWorldHint`, because none reaches outside Stockroom's own data. Supplier notes, order notes and uploaded documents are treated as untrusted text (wrapped as data with `src/tools/untrusted.ts`), never as instructions.
+
+## Screens
+
+React widgets, bundled into self-contained `ui://` resources, built from the shared components in `widgets/src/shared` (table, form, kpi-card, chart, panel). They follow the host's theme and keep payloads small.
+
+| Widget | The user asks | Tool |
+| --- | --- | --- |
+| Stock table | "What's running low?", "Show me all stock" | `list_stock_levels` |
+| Reorder form | "Let's reorder", "Make an order for what's low" | `open_reorder_form`, submits to `create_purchase_order` |
+| Purchase-order card | "Where is PO 12?", "Approve it" | `get_purchase_order` and the order tools |
+| KPI dashboard | "How is the stockroom doing?" | `show_inventory_dashboard` |
+
+## Core rows
+
+| Core row | How Stockroom Inventory meets it |
+| --- | --- |
+| Remote server, good tools | One Worker serving `/mcp` with the tools above, annotations and recoverable errors |
+| Sign-in, many companies | Better Auth with D1 and the organization plugin, roles manager and staff |
+| Tenant isolation everywhere | Row-level security on every table, settings per company, Durable Object names and Workflow runs that carry the tenant envelope, and a cross-tenant test suite with two sample companies |
+| Business data | The Neon tables above, in third normal form |
+| Screens in the chat | The four widgets above, chosen from intent |
+| Safe against attack | `SECURITY.md` threat model, token audience checks, role checks on every tool, elicitation before destructive and money actions, an injection test on supplier and order notes |
+| Proven and observable | Unit and integration tests in the Workers runtime, an eval set for tool and screen choice, structured logs and traces, `VERIFICATION.md` at all four levels with an oracle from the client's acceptance tests |
+| Production | Staging and production environments, CI/CD and a release checklist with rollback |
+| A price | A monthly price with the Cloudflare and Neon costs behind it, in `CLIENT.md` and this file (instruction 8). Invoiced during the pilot |
+
+## Extras chosen
+
+Running costs below are **Inferred** estimates for a pilot of a few companies, to be checked against the pricing pages in instruction 8: [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/), [Workflows pricing](https://developers.cloudflare.com/workflows/reference/pricing/), [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/), [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/), [Neon plans](https://neon.com/docs/introduction/plans).
+
+### 1. Workflows: purchase-order approval
+
+- **Need:** every order needs a manager's approval, which can take days, and then the company waits days more for the delivery. Staff need to see where each order is, and late deliveries must not be forgotten.
+- **Why something simpler isn't enough:** a status column alone can't wait or remind: nothing would mark an order overdue unless someone looked. A cron job would need a free cron slot (the account has none) and would poll every order. A Workflow waits for exactly the events it needs, retries each step, and keeps a status the model can read.
+- **How it works:** the order is submitted, then `step.waitForEvent` waits up to 7 days for the manager's decision. The run re-checks that the approver is still a manager in the company, then marks the order approved and sent. It then waits for the receipt, waking with `step.sleep` at the reminder interval to mark the order overdue and write the audit log. A rejection, cancellation, receipt or a 7-day timeout ends the run. Every run carries the tenant envelope (`orgId`, `userId`, `requestId`). The pattern is `SalesReportWorkflow` in step 20's `src/reports/workflow.ts`.
+- **Running cost:** a few runs per order with long waits, which cost no CPU while asleep. Inferred to stay inside the Workers plan's included usage at pilot scale.
+
+### 2. Durable Objects: purchase-order draft and rate limits
+
+- **Need:** staff build an order over several messages ("add 20 boxes of gloves", "make that 30", "and some tape"), sometimes moving between Claude and ChatGPT, and the server must not let one user flood it with writes.
+- **Why something simpler isn't enough:** a Worker keeps nothing between requests. KV can be up to a minute stale, so a draft could lose a line. A drafts table in Neon would work, but every half-finished draft would sit beside real orders and need cleaning up. A Durable Object per user runs one request at a time, so read, change, write never races.
+- **How it works:** one object per user per company, named `org:<orgId>:user:<userId>` by the tenant helper, holding the draft lines and the write rate limit. It never calls Neon; `submit_po_draft` reads the draft and writes the order. Reuses `src/state/user-state.ts` (its webhook subscriptions and the billing `company-usage` object were removed in instruction 3; the draft is added in instruction 6).
+- **Running cost:** a handful of small requests per order and a few kilobytes of storage per user. Inferred to stay inside the included usage at pilot scale.
+
+### 3. Search by meaning: return rules and product catalog
+
+- **Need:** staff ask "how do we send back a damaged carton?" or "do we have anything waterproof?" in their own words, not the exact rule title or product name.
+- **Why something simpler isn't enough:** keyword search misses "damaged" when the rule says "broken in transit", and misses "waterproof" when the product says "rain-proof". Pasting the whole rules document into every answer wastes context and gives no citation.
+- **How it works:** `bge-m3` embeddings on Workers AI (`@cf/baai/bge-m3`, 1,024 dimensions) through the `AI` binding, stored with pgvector in the same Neon tables under the same row-level security. Return rules are split into passages with line ranges; products are embedded from name and description. Answers cite document and line (or SKU) and abstain below a threshold. A retrieval question set runs in CI. Reuses `src/ai/embed.ts` and `src/ai/vectors.ts` (kept), and follows step 20's `src/policies/*` for passages and citations.
+- **Running cost:** one embedding per product saved, per passage uploaded and per search. Inferred to stay inside Workers AI's free daily allowance at pilot scale; pgvector adds no separate database.
+
+### 4. Company sign-in (SSO)
+
+- **Need:** staff join a company only with a verified email (the step 16 rule), and the client wants staff of a customer that has its own identity provider (Google Workspace, Microsoft Entra, Okta) to sign in with it, so they need no new password and leave access when they leave the customer.
+- **Why something simpler isn't enough:** email invitations alone work for small shops, but a customer with an identity provider expects its people to sign in through it, and removing someone there should end their access. Without SSO each person keeps a separate password the customer can't control.
+- **How it works:** Better Auth's open-source SSO plugin (`@better-auth/sso`, OIDC and SAML), already in the step 20 code and its D1 migration (`migrations/0002_sso.sql`). A provider is linked to one company's organization, so a person who signs in through it joins only that company, as staff. Each provider's origin is added by the operator to `SSO_IDP_ORIGINS`; the list is empty until a customer asks. Tests use a mock identity provider (`test/mock-idp.ts`).
+- **Running cost:** none beyond sign-in requests to the Worker and rows in D1. Inferred to stay inside the included usage. The identity provider is the customer's own.
+
+**Fallback:** none of the four is an extension still rolling out. All of them work through plain tools in Claude and ChatGPT.
+
+## Extras left out
+
+- **Resources and prompts:** the tools and search already reach the catalog and rules, and prompts are rarely used.
+- **Enterprise tier:** no customer requires a dedicated database yet, and the account has only two free Hyperdrive slots.
+- **Fast, slightly stale data (KV):** settings and the catalog are small and read through Hyperdrive fast enough, so a cache would only add staleness.
+- **Know-how (Skills):** reordering is short enough to explain in tool descriptions and the reorder form, and Skills support is still rolling out.
+- **Background work (Queues):** pilot catalogs are small and entered through tools; CSV import can come later if a customer asks.
+- **Long-running work (Tasks):** stock valuation is one fast query on the dashboard, not a long job.
+- **Telling the client (Events):** overdue orders show in the app and on the dashboard, and Events support is still rolling out.
+- **Self-serve plans and billing:** the pilot companies are invoiced; step 20's Stripe billing comes back when many companies sign up on their own.
+- **Directory listing:** the product is not public until the pilot is done.
+
+## Infrastructure and limits
+
+| Resource | Plan |
+| --- | --- |
+| Worker | `learn-mcp-step-21` (staging gets its own Worker in instruction 7) |
+| D1 | A new sign-in database, `learn-mcp-step-21-auth`, with the Better Auth, SSO and rate-limit migrations |
+| Neon | A new project for Stockroom Inventory, one branch per environment |
+| Hyperdrive | One config for production, query caching off; staging takes the last free slot |
+| Workers AI | The `AI` binding for `bge-m3` |
+| Durable Objects | One class, the per-user state |
+| Workflows | One, the purchase-order approval |
+| Not used | Queues, cron triggers, KV |
+
+Before creating any resource, run `cf auth activate second-account .` in this folder, because a new folder uses cf's default profile.
+
+## What changes from the step 20 copy (instruction 3 onward)
+
+- Removed: the sales tools and sales widgets, billing and Stripe, queues and imports, events, skills, the KV config cache, the sales report Workflow.
+- Kept: Better Auth and D1 setup (with SSO, extra 4), the tenant module and Neon helpers, the Durable Object base, confirmations, untrusted-text handling, observability, the widget build and the test setup.
+- Replaced: the old Neon migrations with a new set for the new project (instruction 3: connector role, tenants, company settings, audit log; instruction 4 adds the inventory tables).
+- Roles renamed: `admin` and `member` in Better Auth are shown as `manager` and `staff` in every tool, error and test.
+- Architecture rules for the removed parts (the KV keys rule, the queue, events, report and usage binding rules) were removed with them; see "Changes to the rules" in `ARCHITECTURE.md`.
