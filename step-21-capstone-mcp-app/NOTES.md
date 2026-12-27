@@ -67,14 +67,10 @@ All inputs and outputs are Zod 4 schemas wrapped in `z.object(...)`. Every tool 
 | `open_reorder_form` | staff, manager | `readOnlyHint` | reorder form | A form prefilled with low-stock products and their reorder quantities |
 | `show_inventory_dashboard` | staff, manager | `readOnlyHint` | KPI dashboard | Stock value, low-stock count, open and overdue orders |
 | `search_return_rules` | staff, manager | `readOnlyHint` | none | Answers from the return rules, citing document and line, or abstains below the threshold |
-| `view_po_draft` | staff, manager | `readOnlyHint` | none | The caller's purchase-order draft |
 | `list_my_companies` | staff, manager | `readOnlyHint` | none | The caller's companies and role |
 | `list_company_members` | staff, manager | `readOnlyHint` | none | Members of the caller's company |
 | `get_company_settings` | staff, manager | `readOnlyHint` | none | The company's settings |
 | `record_stock_movement` | staff, manager | `destructiveHint: false` | none | Records an issue, adjustment or count, with a reason; an idempotency key stops a retry counting twice |
-| `add_to_po_draft` | staff, manager | `destructiveHint: false` | none | Adds or changes a line in the caller's draft |
-| `clear_po_draft` | staff, manager | `destructiveHint: true` (the draft only) | none | Empties the caller's draft |
-| `submit_po_draft` | staff, manager | `destructiveHint: false` | purchase-order card | Turns the draft into a submitted order and starts the approval Workflow |
 | `create_purchase_order` | staff, manager | `destructiveHint: false` | purchase-order card | Creates a submitted order from the reorder form and starts the approval Workflow |
 | `receive_purchase_order` | staff, manager | `idempotentHint: true` | purchase-order card | Records the delivery as receipt movements and tells the Workflow; receiving twice does nothing |
 | `approve_purchase_order` | manager | `destructiveHint: true`, elicitation confirmation | purchase-order card | Approves an order (it commits money), then the Workflow marks it sent |
@@ -122,15 +118,17 @@ Running costs below are **Inferred** estimates for a pilot of a few companies, t
 
 - **Need:** every order needs a manager's approval, which can take days, and then the company waits days more for the delivery. Staff need to see where each order is, and late deliveries must not be forgotten.
 - **Why something simpler isn't enough:** a status column alone can't wait or remind: nothing would mark an order overdue unless someone looked. A cron job would need a free cron slot (the account has none) and would poll every order. A Workflow waits for exactly the events it needs, retries each step, and keeps a status the model can read.
-- **How it works:** the order is submitted, then `step.waitForEvent` waits up to 7 days for the manager's decision. The run re-checks that the approver is still a manager in the company, then marks the order approved and sent. It then waits for the receipt, waking with `step.sleep` at the reminder interval to mark the order overdue and write the audit log. A rejection, cancellation, receipt or a 7-day timeout ends the run. Every run carries the tenant envelope (`orgId`, `userId`, `requestId`). The pattern is `SalesReportWorkflow` in step 20's `src/reports/workflow.ts`.
+- **How it works (as built in instruction 6, `src/approval/`):** `create_purchase_order` starts one run per order (instance id `org_<orgId>_run_po-<n>`, from the verified company). The decision tools decide in the request, where the role was just read and the user confirmed, then send the run a `po-changed` event; the run never trusts the event and reads the order from Neon. `step.waitForEvent` waits up to 7 days for a decision. For an approved order the run re-checks, right before the write, that the approver is still a manager (authority at run time): if so it marks the order sent, in their name; if they were demoted or removed, it withdraws the approval and the order waits for a manager again. Once sent, it looks at the order every `po_reminder_days` (company settings) and marks it overdue after its expected date, writing the audit log under the service identity `service:po-approval`. A receipt or cancellation ends the run at once; a rejection, the 7-day timeout or 60 checks end it too. Approving an order that has no live run (made before the Workflow, or whose run timed out) starts one. Every run carries the tenant envelope (`orgId`, `userId`, `requestId`). The pattern is `SalesReportWorkflow` in step 20's `src/reports/workflow.ts`.
+- **Change from the design:** the design said the run marks the order approved. It is the tool that approves (the confirmation and role check happen there, in the request); the run does the part that happens later, sending and the overdue checks, and re-checks the approver first. Tests: `test/approval-workflow.test.ts` (sent, overdue, demoted and removed approver, rejection, timeout, a run in another company's name, and end to end through the tools).
 - **Running cost:** a few runs per order with long waits, which cost no CPU while asleep. Inferred to stay inside the Workers plan's included usage at pilot scale.
 
-### 2. Durable Objects: purchase-order draft and rate limits
+### 2. Durable Objects: per-user rate limits
 
-- **Need:** staff build an order over several messages ("add 20 boxes of gloves", "make that 30", "and some tape"), sometimes moving between Claude and ChatGPT, and the server must not let one user flood it with writes.
-- **Why something simpler isn't enough:** a Worker keeps nothing between requests. KV can be up to a minute stale, so a draft could lose a line. A drafts table in Neon would work, but every half-finished draft would sit beside real orders and need cleaning up. A Durable Object per user runs one request at a time, so read, change, write never races.
-- **How it works:** one object per user per company, named `org:<orgId>:user:<userId>` by the tenant helper, holding the draft lines and the write rate limit. It never calls Neon; `submit_po_draft` reads the draft and writes the order. Reuses `src/state/user-state.ts` (its webhook subscriptions and the billing `company-usage` object were removed in instruction 3; the draft is added in instruction 6).
-- **Running cost:** a handful of small requests per order and a few kilobytes of storage per user. Inferred to stay inside the included usage at pilot scale.
+- **Need:** the server must not let one user, or a looping assistant, flood it with writes or run up the database and Workers AI bill with reads, across every chat and client at once.
+- **Why something simpler isn't enough:** a Worker keeps nothing between requests, and KV can be up to a minute stale, so two chats could both pass a limit. A Durable Object per user runs one request at a time, so read, count, write never races.
+- **How it works:** one object per user per company, named `org:<orgId>:user:<userId>` by the tenant helper, holding sliding-window counts for writes (20 a minute) and reads (60 a minute). It never calls Neon. Reuses `src/state/user-state.ts` (its webhook subscriptions and the billing `company-usage` object were removed in instruction 3). Tests: `test/user-state.test.ts`, `test/write-limit.test.ts`, `test/audit-and-limits.test.ts`.
+- **Dropped in instruction 6: the purchase-order draft.** The design also kept a draft order here, built over several messages. The reorder form (instruction 5) already builds a multi-line order in one place, prefilled with the low products, so the draft and its four tools (`view_po_draft`, `add_to_po_draft`, `clear_po_draft`, `submit_po_draft`) were not built. It can come back if staff ask to build orders across chats.
+- **Running cost:** one small request per tool call and a few hundred bytes of storage per active user. Inferred to stay inside the included usage at pilot scale.
 
 ### 3. Search by meaning: return rules and product catalog
 
@@ -170,10 +168,10 @@ Running costs below are **Inferred** estimates for a pilot of a few companies, t
 | Hyperdrive | One config for production, query caching off; staging takes the last free slot |
 | Workers AI | The `AI` binding for `bge-m3` |
 | Durable Objects | One class, the per-user state |
-| Workflows | One, the purchase-order approval |
+| Workflows | One, the purchase-order approval (`learn-mcp-step-21-po-approval`), created by the first deploy |
 | Not used | Queues, cron triggers, KV |
 
-Before creating any resource, run `cf auth activate second-account .` in this folder, because a new folder uses cf's default profile.
+Before creating any resource, run `cf auth activate third-account .` in this folder, because a new folder uses cf's default profile.
 
 ## What changes from the step 20 copy (instruction 3 onward)
 

@@ -7,9 +7,9 @@ import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 // started as a copy of step 20's (the step 21 skeleton) and keeps only what
 // the capstone design in NOTES.md uses: the Worker, D1 for sign-in, one
 // Hyperdrive for the shared Neon database, Workers AI, and the per-user
-// Durable Object. No KV, queues, cron or Stripe. The purchase-order Workflow
-// is added in instruction 6. It deploys to the second Cloudflare account,
-// like steps 14 to 20.
+// Durable Object and the purchase-order approval Workflow. No KV, queues,
+// cron or Stripe. It deploys to its own Cloudflare account (stockroom-inventory).
+// Run `cf auth activate third-account .` in this folder first.
 //
 // The Vite bundler (vite.config.mts) builds the Worker: the "zod/v4" -> "zod"
 // alias is `resolve.alias` in vite.config.mts (and in vitest.config.ts for
@@ -169,6 +169,17 @@ function workerFor(e: Environment) {
         // account the Worker is deployed to. The tests never call it
         // (vitest.config.ts sets EMBEDDINGS to "test").
         AI: bindings.ai({}),
+
+        // The purchase-order approval Workflow (src/approval/workflow.ts): one
+        // run per order, started by create_purchase_order and told about every
+        // change by the order tools. Only src/approval/client.ts touches it.
+        // The Workflow is this Worker's own export (see exports below), so
+        // deploying creates it; no resource to make first.
+        PO_APPROVAL: bindings.workflow({
+          name: `${e.name}-po-approval`,
+          worker: e.name,
+          exportName: "PurchaseOrderApproval",
+        }),
       },
       exports: {
         // The UserState Durable Object class, with SQLite storage (the only
@@ -176,6 +187,11 @@ function workerFor(e: Environment) {
         // entry (state: "renamed" or "deleted"), never a new tag.
         UserState: exports.durableObject({
           storage: "sqlite",
+        }),
+        // `name` is the Workflow's identity in the account: its runs and
+        // their saved step results are kept under it, so it never changes.
+        PurchaseOrderApproval: exports.workflow({
+          name: `${e.name}-po-approval`,
         }),
       },
     },

@@ -2,10 +2,9 @@ import { DurableObject } from "cloudflare:workers";
 
 // One Durable Object per signed-in user in one company, named
 // org:<orgId>:user:<userId> (src/state/user-state-client.ts). It holds that
-// user's small, strongly consistent state: today the write and read rate
-// limits. The purchase-order draft (the Durable Objects extra, NOTES.md) is
-// added here in instruction 6. It is not a business database: everything
-// that is a record lives in Neon.
+// user's small, strongly consistent state: the write and read rate limits
+// (the Durable Objects extra, NOTES.md). It is not a business database:
+// everything that is a record lives in Neon.
 //
 // Why a Durable Object and not the Worker's memory or KV: a Worker keeps
 // nothing between requests (book lesson 17.4), and KV can be up to a minute

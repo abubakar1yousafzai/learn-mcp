@@ -10,9 +10,10 @@ import { resolveTenant, type Tenant, toAuthInfo } from "./tenant/context";
 import { memberStateFor } from "./state/user-state-client";
 
 // The Durable Object class must be exported from the Worker's main module,
-// so Cloudflare can create its objects for the USER_STATE binding. The
-// purchase-order Workflow's class joins it in instruction 6.
+// so Cloudflare can create its objects for the USER_STATE binding, and so
+// must the Workflow class, for PO_APPROVAL.
 export { UserState } from "./state/user-state";
+export { PurchaseOrderApproval } from "./approval/workflow";
 
 let protectedMcp: ((request: Request) => Promise<Response>) | undefined;
 

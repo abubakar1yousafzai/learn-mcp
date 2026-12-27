@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { requireScopes } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { nudgeApproval } from "../approval/client";
 import { SCOPES } from "../auth/scopes";
 import { forTenant } from "../db/tenant";
 import { receive, type ReceiveResult } from "../inventory/purchase-orders";
@@ -57,6 +58,8 @@ export function registerReceivePurchaseOrder(server: McpServer): void {
               : `${label} is ${result.current}, so it can't be received.`,
           );
         case "received":
+          // Lets the order's approval run end now instead of at its date.
+          if (!result.already) await nudgeApproval(ctx, po_number);
           return {
             content: [
               {

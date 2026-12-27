@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { requireScopes } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { startApproval } from "../approval/client";
 import { SCOPES } from "../auth/scopes";
 import { forTenant } from "../db/tenant";
 import { type CreateResult, createPurchaseOrder } from "../inventory/purchase-orders";
@@ -79,6 +80,8 @@ export function registerCreatePurchaseOrder(server: McpServer): void {
         case "inactive_skus":
           return toolError(`${result.skus.join(", ")} ${result.skus.length === 1 ? "is" : "are"} no longer stocked and can't be ordered.`);
         case "created":
+          // The order is saved; its approval run watches it from here.
+          await startApproval(ctx, result.po_number);
           return {
             content: [
               {

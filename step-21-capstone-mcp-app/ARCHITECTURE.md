@@ -28,6 +28,7 @@ The script prints `ok` or `FAIL` for each rule, with the file and line of every 
 | `src/schemas/` | Zod schemas shared by tools, the Workflow and widgets |
 | `src/settings/` and `src/inventory/` | Business logic, called by tools with a connection from `src/db/` |
 | `src/state/` | The UserState Durable Object and the only code that reaches it |
+| `src/approval/` | The purchase-order approval Workflow, its Neon writes, and the only code that reaches it (`client.ts`) |
 | `src/widgets/`, `widgets/src/` | The MCP Apps widget pages, and their React source |
 | `src/ai/` | Embeddings for search by meaning (Workers AI, and a test embedder) |
 | `src/audit/`, `src/observability/` | The audit log, the per-call log line and the spans |
@@ -73,6 +74,7 @@ The script prints `ok` or `FAIL` for each rule, with the file and line of every 
 These need more than a line search (reading a whole file, or a list of tools), so they live in `test/architecture.test.ts`:
 
 - Only `src/state/` touches the `USER_STATE` binding.
+- Only `src/approval/client.ts` touches the `PO_APPROVAL` binding. Written down here but not yet checked in `test/architecture.test.ts`: adding the check is its own commit (a rule never changes with the code it governs).
 - Only `src/db/` imports the database connection.
 - Only `src/tenant/`, `src/auth/` and `src/index.ts` touch `authInfo` or the token's claims.
 - Tools and business logic never read the tier, the database or a Hyperdrive binding.

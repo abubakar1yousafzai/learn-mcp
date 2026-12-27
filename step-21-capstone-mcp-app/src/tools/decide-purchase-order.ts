@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { requireScopes } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { nudgeApproval } from "../approval/client";
 import { SCOPES } from "../auth/scopes";
 import { forTenant } from "../db/tenant";
 import { DECISIONS, type Decision, type DecideResult, decide, getPurchaseOrder } from "../inventory/purchase-orders";
@@ -16,9 +17,10 @@ import { checkWriteLimit } from "./write-limit";
 // needs the stockroom:admin scope, and is confirmed by the user typing the
 // order's label (PO-12), because each commits money or ends an order.
 //
-// Approving sets the status directly for now. Instruction 6 hands an approved
-// order to the approval Workflow, which marks it sent and watches for it
-// becoming overdue.
+// The decision is made here, in the request, where the role was just read
+// and the user confirmed. Then the order's approval Workflow is told
+// (src/approval/workflow.ts): after an approval it checks the approver is
+// still a manager, marks the order sent and watches for it becoming overdue.
 
 type Spec = {
   decision: Decision;
@@ -143,8 +145,14 @@ function register(server: McpServer, spec: Spec): void {
       if (result.status === "not_found") return toolError(`There is no ${label} in this company.`);
       // Someone else decided first, between the check and the update.
       if (result.status === "wrong_status") return toolError(`${label} is now ${result.current} (changed meanwhile), so nothing was done.`);
+      await nudgeApproval(ctx, args.po_number, { startIfMissing: spec.decision === "approve" });
       return {
-        content: [{ type: "text", text: `${label} is now ${result.to}.` }],
+        content: [
+          {
+            type: "text",
+            text: spec.decision === "approve" ? `${label} is now approved. It will be marked sent to the supplier in a moment.` : `${label} is now ${result.to}.`,
+          },
+        ],
         structuredContent: { po_number: args.po_number, status: result.to },
       };
     },
