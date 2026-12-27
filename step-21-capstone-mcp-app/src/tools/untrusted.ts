@@ -41,6 +41,8 @@ export const UNTRUSTED_OUTPUT: Record<string, string[]> = {
   get_purchase_order: ["order: supplier name, product names, note and decision reason"],
   search_return_rules: ["passages: return-rule text and document titles"],
   upsert_product: ["product: supplier name"],
+  open_reorder_form: ["suppliers and products: names"],
+  show_inventory_dashboard: ["low, late and waiting: product and supplier names"],
 };
 
 export const NO_UNTRUSTED_OUTPUT = new Set([

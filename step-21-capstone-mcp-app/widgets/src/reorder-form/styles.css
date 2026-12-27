@@ -1,0 +1,28 @@
+/* ReorderForm: only its product lines; the rest is the shared library. */
+
+.reorder-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 6em;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.reorder-stock {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.reorder-all {
+  margin-top: 4px;
+}
+
+/* Narrow chats: the stock moves under the product. */
+@media (max-width: 420px) {
+  .reorder-line {
+    grid-template-columns: minmax(0, 1fr) 5em;
+  }
+  .reorder-stock {
+    grid-column: 1;
+  }
+}

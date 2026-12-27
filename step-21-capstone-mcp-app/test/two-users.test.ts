@@ -128,6 +128,21 @@ describe("the inventory chapter", () => {
     expect(late.structuredContent.orders.map((o: { po_number: number }) => o.po_number)).toEqual([2]);
   });
 
+  it("the dashboard agrees with all of it, in A's currency", async () => {
+    const d = (await tool(p.a.manager, "show_inventory_dashboard", {})).structuredContent;
+    expect(d.currency).toBe(p.a.settings.currency);
+    // LID-12 was restocked by PO-4; BOX-M and ICE-PK are still low.
+    expect(d.low.map((l: { sku: string }) => l.sku)).toEqual(["BOX-M", "ICE-PK"]);
+    expect(d.orders).toMatchObject({ waiting: 0, late: 1, open: 1 });
+    expect(d.late.map((o: { po_number: number }) => o.po_number)).toEqual([2]);
+    // The reorder form starts with the low products of one supplier at their
+    // reorder quantity: BOX-M (Bluewave) and ICE-PK (ColdChain) tie, and the
+    // first supplier added wins the tie.
+    const form = (await tool(p.a.staff, "open_reorder_form", {})).structuredContent;
+    expect(form.prefill.lines).toEqual([{ sku: "BOX-M", quantity: 200 }]);
+    expect(form.products.slice(0, 2).map((x: { sku: string }) => x.sku)).toEqual(["BOX-M", "ICE-PK"]);
+  });
+
   it("Amir finds products by meaning and return rules with a citation", async () => {
     const cold = await tool(p.a.staff, "find_products", { looking_for: "something to keep food cold" });
     expect(cold.structuredContent.products.map((x: { sku: string }) => x.sku)).toContain("ICE-PK");

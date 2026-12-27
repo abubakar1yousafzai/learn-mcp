@@ -263,6 +263,33 @@ Object.assign(ATTEMPTS, {
     }
   },
 
+  open_reorder_form: async (attacker, victim) => {
+    // The victim's supplier and SKUs as the starting values: the form starts
+    // without them, and offers only the attacker's suppliers and products.
+    const result = await noTrace(
+      attacker,
+      victim,
+      "open_reorder_form",
+      { supplier_id: await supplierIdOf(victim), lines: [{ sku: victimSku(victim), quantity: 1 }] },
+      [victimSku(victim)],
+    );
+    const form = result.structuredContent;
+    expect(form.suppliers.map((s: { name: string }) => s.name).sort()).toEqual(suppliersOf(attacker));
+    for (const p of form.products) expect(skusOf(attacker)).toContain(p.sku);
+    expect(form.prefill.supplier_id).toBeNull();
+    expect(form.prefill.lines).toEqual([]);
+    expect(form.currency).toBe(attacker.settings.currency);
+  },
+
+  show_inventory_dashboard: async (attacker, victim) => {
+    const result = await noTrace(attacker, victim, "show_inventory_dashboard", {});
+    const d = result.structuredContent;
+    expect(d.currency).toBe(attacker.settings.currency);
+    expect(d.products).toBe(skusOf(attacker).length);
+    for (const l of d.low) expect(skusOf(attacker)).toContain(l.sku);
+    for (const o of [...d.late, ...d.waiting]) expect(suppliersOf(attacker)).toContain(o.supplier);
+  },
+
   add_return_rules_document: async (attacker, victim) =>
     leavesVictimAlone(victim, async () => {
       // The victim's document id: it can only ever name OUR document of

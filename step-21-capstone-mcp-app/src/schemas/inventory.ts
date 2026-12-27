@@ -95,6 +95,54 @@ export const rulePassageSchema = z.object({
 });
 export type RulePassage = z.infer<typeof rulePassageSchema>;
 
+// ---- the screens' own results (instruction 5) ----
+
+export const currencyField = z
+  .string()
+  .nullable()
+  .describe("The company's ISO 4217 currency code for every *_cents amount, or null when no settings are saved yet.");
+
+export const listStockLevelsOutputSchema = z.object({
+  currency: currencyField,
+  levels: z.array(stockLevelSchema),
+  next_after_sku: z.string().nullable().describe("Pass as after_sku for the next page; null on the last page."),
+});
+export type StockLevelsResult = z.infer<typeof listStockLevelsOutputSchema>;
+
+export const getPurchaseOrderOutputSchema = z.object({ currency: currencyField, order: purchaseOrderSchema });
+export type PurchaseOrderResult = z.infer<typeof getPurchaseOrderOutputSchema>;
+
+export const reorderFormOutputSchema = z.object({
+  currency: currencyField,
+  suppliers: z.array(
+    z.object({ supplier_id: z.number().int(), name: z.string(), lead_time_days: z.number().int().nullable() }),
+  ),
+  products: z.array(stockLevelSchema).describe("Active products, the low ones first."),
+  more_products: z.boolean().describe("True when the company has more active products than the form lists."),
+  prefill: z.object({
+    supplier_id: z.number().int().nullable().describe("The supplier to start with, or null."),
+    lines: z.array(z.object({ sku: z.string(), quantity: z.number().int() })).describe("The lines to start with."),
+  }),
+});
+export type ReorderForm = z.infer<typeof reorderFormOutputSchema>;
+
+export const dashboardOutputSchema = z.object({
+  currency: currencyField,
+  stock_value_cents: z.number().int().describe("On hand times unit cost, over every active product."),
+  products: z.number().int().describe("Active products."),
+  low_count: z.number().int().describe("Active products at or below their reorder point."),
+  orders: z.object({
+    waiting: z.number().int().describe("Submitted, waiting for a manager."),
+    open: z.number().int().describe("Not received, rejected or cancelled yet."),
+    late: z.number().int().describe("Approved or sent, past the expected date."),
+    open_value_cents: z.number().int(),
+  }),
+  low: z.array(stockLevelSchema).describe("Up to five low products, by SKU."),
+  late: z.array(poSummarySchema).describe("Up to five late orders, newest first."),
+  waiting: z.array(poSummarySchema).describe("Up to five orders waiting for approval, newest first."),
+});
+export type InventoryDashboardResult = z.infer<typeof dashboardOutputSchema>;
+
 // "PO-12" for people; po_number 12 for tools.
 export const poLabel = (n: number): string => `PO-${n}`;
 

@@ -6,6 +6,8 @@ import { mergeProducts, type ProductCandidate, wordQuery } from "../src/inventor
 import { money } from "../src/schemas/inventory";
 import { quantityProblem } from "../src/tools/record-stock-movement";
 import { citation } from "../src/tools/search-return-rules";
+import { prefillFor } from "../src/tools/open-reorder-form";
+import type { StockLevel } from "../src/schemas/inventory";
 
 // Stockroom Inventory's pure logic, with no database or network: how a rules
 // document is cut into passages, how product matches are merged, which
@@ -128,5 +130,30 @@ describe("question set scoring", () => {
   it("fails an off-topic question answered with something", () => {
     const result = score([...questions], new Map([["o", { abstained: false, hits: ["returns:4"] }]]));
     expect(result.abstained).toBe(0);
+  });
+});
+
+describe("the reorder form's starting values", () => {
+  const level = (sku: string, supplier_id: number | null, low: boolean): StockLevel => ({
+    sku, name: sku, unit: "each", on_hand: low ? 1 : 99, reorder_point: 10, reorder_quantity: 25, low,
+    unit_cost_cents: 100, supplier_id, supplier: supplier_id === null ? null : `S${supplier_id}`, active: true,
+  });
+  const choices = {
+    currency: "EUR",
+    suppliers: [1, 2].map((id) => ({ supplier_id: id, name: `S${id}`, lead_time_days: null })),
+    products: [level("A-1", 2, true), level("A-2", 2, true), level("B-1", 1, true), level("C-1", 1, false), level("D-1", null, true)],
+    more_products: false,
+  };
+
+  it("starts with the low products of the supplier most of them come from", () => {
+    expect(prefillFor(choices, undefined, undefined)).toEqual({ supplier_id: 2, lines: [{ sku: "A-1", quantity: 25 }, { sku: "A-2", quantity: 25 }] });
+  });
+
+  it("uses the supplier the user named, with its low products", () => {
+    expect(prefillFor(choices, 1, undefined)).toEqual({ supplier_id: 1, lines: [{ sku: "B-1", quantity: 25 }] });
+  });
+
+  it("keeps the lines the user named, dropping SKUs and a supplier the company doesn't have", () => {
+    expect(prefillFor(choices, 999, [{ sku: "C-1", quantity: 3 }, { sku: "ZZ-9", quantity: 1 }])).toEqual({ supplier_id: null, lines: [{ sku: "C-1", quantity: 3 }] });
   });
 });

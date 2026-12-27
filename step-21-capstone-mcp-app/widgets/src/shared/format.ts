@@ -1,5 +1,6 @@
-// Number and date formats shared by the widgets. The data is in dollars (see
-// the tools' output schemas), shown in the browser's own locale.
+// Number and date formats shared by the widgets, in the browser's own locale.
+// Stockroom Inventory's money arrives in cents of the company's currency
+// (formatCents); the dollar formats are kept for the shared chart block.
 
 const dollars = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" });
 const whole = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
@@ -33,4 +34,22 @@ export function changeFrom(current: number, previous: number): Change {
   const percent = Math.round(((current - previous) / previous) * 100);
   if (percent === 0) return { direction: "flat", text: "About the same" };
   return percent > 0 ? { direction: "up", text: `Up ${formatCount(percent)}%` } : { direction: "down", text: `Down ${formatCount(-percent)}%` };
+}
+
+/**
+ * Cents in the company's currency: 123456 and "EUR" -> "€1,234.56". Before a
+ * manager saves the settings there is no currency, so the number is shown
+ * plainly rather than in a currency it may not be.
+ */
+export function formatCents(cents: number, currency: string | null): string {
+  const value = cents / 100;
+  if (currency) {
+    try {
+      return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(value);
+    } catch {
+      // An unknown code: fall through to the plain number with the code after it.
+    }
+  }
+  const plain = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+  return currency ? `${plain} ${currency}` : plain;
 }

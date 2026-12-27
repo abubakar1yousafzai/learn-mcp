@@ -56,8 +56,9 @@ describe("tool contract", () => {
   it("advertises a title, an output schema and the right annotations for every tool", async () => {
     const message = await rpc("tools/list");
     const tools = Object.fromEntries(message.result.tools.map((t: any) => [t.name, t]));
-    // Stockroom Inventory: the company and member tools (instruction 3) and
-    // the inventory tools (instruction 4).
+    // Stockroom Inventory: the company and member tools (instruction 3), the
+    // inventory tools (instruction 4) and the two that only open a screen
+    // (instruction 5: open_reorder_form, show_inventory_dashboard).
     expect(Object.keys(tools).sort()).toEqual([
       "add_return_rules_document",
       "approve_purchase_order",
@@ -72,11 +73,13 @@ describe("tool contract", () => {
       "list_purchase_orders",
       "list_stock_levels",
       "list_suppliers",
+      "open_reorder_form",
       "receive_purchase_order",
       "record_stock_movement",
       "reject_purchase_order",
       "remove_member",
       "search_return_rules",
+      "show_inventory_dashboard",
       "update_company_settings",
       "upsert_product",
       "upsert_supplier",
@@ -167,18 +170,46 @@ describe("tool contract", () => {
     }
   });
 
+  // The model picks a screen by picking a tool, so each screen has exactly
+  // one tool, and that tool's description names the screen and says which
+  // tool fits when the user wants something else.
+  it("shows each screen from exactly one tool, whose description sends other intents elsewhere", async () => {
+    const message = await rpc("tools/list");
+    const screens: Record<string, string> = {};
+    for (const t of message.result.tools as any[]) { // any: tools/list from the wire
+      const uri = t._meta?.ui?.resourceUri;
+      if (uri) screens[t.name] = uri;
+    }
+    expect(screens).toEqual({
+      list_stock_levels: "ui://stockroom/stock-table.html",
+      open_reorder_form: "ui://stockroom/reorder-form.html",
+      get_purchase_order: "ui://stockroom/purchase-order-card.html",
+      show_inventory_dashboard: "ui://stockroom/inventory-dashboard.html",
+    });
+    const description = (name: string) => (message.result.tools as any[]).find((t) => t.name === name).description as string;
+    const names: Record<string, RegExp> = {
+      list_stock_levels: /STOCK TABLE/,
+      open_reorder_form: /REORDER FORM/,
+      get_purchase_order: /PURCHASE-ORDER CARD/,
+      show_inventory_dashboard: /INVENTORY DASHBOARD/,
+    };
+    for (const [tool, screen] of Object.entries(names)) {
+      expect(description(tool), tool).toMatch(screen);
+      // Each names at least two of the other screen tools as the way to go instead.
+      const others = Object.keys(names).filter((other) => other !== tool && description(tool).includes(other));
+      expect(others.length, tool).toBeGreaterThanOrEqual(2);
+    }
+  });
+
   it("offers only widget pages as resources, and no prompts", async () => {
-    // Resources are only the MCP Apps widgets (ui://). Until the first
-    // widget is registered (instruction 5) there are none, and the server
-    // then has no resources capability at all: "method not found".
-    const listed = await rpc("resources/list").then(
-      (message) => message.result.resources as { uri: string }[],
-      (error: Error) => {
-        expect(error.message).toMatch(/HTTP 404.*-32601/);
-        return [];
-      },
-    );
-    for (const resource of listed) expect(resource.uri).toMatch(/^ui:\/\/stockroom\//);
+    // Resources are only the four MCP Apps widgets (ui://).
+    const listed = (await rpc("resources/list")).result.resources as { uri: string }[];
+    expect(listed.map((r) => r.uri).sort()).toEqual([
+      "ui://stockroom/inventory-dashboard.html",
+      "ui://stockroom/purchase-order-card.html",
+      "ui://stockroom/reorder-form.html",
+      "ui://stockroom/stock-table.html",
+    ]);
     // No prompt capability is declared, so the server answers "method not
     // found" (JSON-RPC -32601, sent with HTTP 404, which rpc() reports as an error).
     await expect(rpc("prompts/list")).rejects.toThrow(/HTTP 404.*-32601/);

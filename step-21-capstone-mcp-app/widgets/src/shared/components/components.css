@@ -444,3 +444,11 @@
     animation: none;
   }
 }
+
+/* A checkbox with its label, in a row of controls. */
+.w-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}

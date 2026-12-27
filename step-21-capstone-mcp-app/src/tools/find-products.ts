@@ -42,8 +42,8 @@ export function registerFindProducts(server: McpServer): void {
         "Find products in the signed-in user's company catalog by product code, by words in the name, or by meaning " +
         "(\"something waterproof\", \"gloves for food handling\"). Use it to turn what the user said into a SKU before " +
         "recording stock or ordering. Each result has its SKU, stock on hand and how it matched. If abstained is true, " +
-        "nothing matched: tell the user, and do not offer a product that wasn't returned. For a list of every product " +
-        "or of what is low, use list_stock_levels instead.",
+        "nothing matched: tell the user, and do not offer a product that wasn't returned. A text answer, no screen: for " +
+        "the stock table of every product or of what is low use list_stock_levels, and to order use open_reorder_form.",
       inputSchema,
       outputSchema,
       scopeChallenge: requireScopes(SCOPES.read),

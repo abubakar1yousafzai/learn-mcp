@@ -18,6 +18,8 @@ import { registerUpsertProduct } from "./tools/upsert-product";
 import { registerUpsertSupplier } from "./tools/upsert-supplier";
 import { registerSearchReturnRules } from "./tools/search-return-rules";
 import { registerAddReturnRulesDocument } from "./tools/add-return-rules-document";
+import { registerOpenReorderForm } from "./tools/open-reorder-form";
+import { registerShowInventoryDashboard } from "./tools/show-inventory-dashboard";
 import { registerWidgetResources } from "./widgets/resources";
 import { markUntrustedOutput } from "./tools/untrusted";
 import { limitReadTools } from "./tools/read-limit";
@@ -57,7 +59,7 @@ export function createServer(): McpServer {
   // Stock, products and suppliers. Anyone reads and records movements;
   // managers change the catalog and the supplier list.
   registerFindProducts(server); // search by meaning, cites a SKU or abstains
-  registerListStockLevels(server);
+  registerListStockLevels(server); // stock table widget
   registerListSuppliers(server);
   registerRecordStockMovement(server); // staff and managers
   registerUpsertProduct(server); // managers only
@@ -67,7 +69,8 @@ export function createServer(): McpServer {
   // and cancel, each confirmed by the user. Instruction 6 adds the draft and
   // the approval Workflow.
   registerListPurchaseOrders(server);
-  registerGetPurchaseOrder(server);
+  registerGetPurchaseOrder(server); // purchase-order card widget
+  registerOpenReorderForm(server); // reorder form widget; its button calls create_purchase_order
   registerCreatePurchaseOrder(server);
   registerReceivePurchaseOrder(server);
   registerDecidePurchaseOrder(server); // approve, reject, cancel: managers only
@@ -76,7 +79,10 @@ export function createServer(): McpServer {
   registerSearchReturnRules(server);
   registerAddReturnRulesDocument(server); // managers only
 
-  // The widgets (MCP Apps): none until instruction 5.
+  // The overview: KPI dashboard widget.
+  registerShowInventoryDashboard(server);
+
+  // The four widget pages (MCP Apps), as ui:// resources (src/widgets/resources.ts).
   registerWidgetResources(server);
 
   return server;

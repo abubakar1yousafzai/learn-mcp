@@ -100,8 +100,10 @@ describe("403: the scope each method needs", () => {
     expect(response.status).toBe(200);
   });
 
-  // Stockroom Inventory has no widget yet: the widgets come in instruction 5,
-  // with their own scope test here.
+  it("lets a read-only token read a widget", async () => {
+    const response = await mcpHttp(reader.token, "resources/read", { uri: "ui://stockroom/stock-table.html" });
+    expect(response.status).toBe(200);
+  });
 
   const movement = { sku: "NONE-1", kind: "issue", quantity: 1, reason: "scope probe", idempotency_key: "scope-probe-1" };
 

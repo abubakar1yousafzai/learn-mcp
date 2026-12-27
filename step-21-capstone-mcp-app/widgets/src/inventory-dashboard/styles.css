@@ -1,0 +1,6 @@
+/* InventoryDashboard: the KPI card on top, the three lists under it. */
+
+.dash {
+  display: grid;
+  gap: 12px;
+}

@@ -34,7 +34,8 @@ export function registerListPurchaseOrders(server: McpServer): void {
       description:
         "List the signed-in user's company purchase orders, newest first, with status, supplier, total (cents, company " +
         "currency) and expected date. Use show=waiting for orders a manager must approve, show=late for deliveries that " +
-        "are overdue. For one order's lines, use get_purchase_order. Paginated.",
+        "are overdue. A text list, no screen: for one order use get_purchase_order (the purchase-order card), and for what " +
+        "is late or waiting at a glance show_inventory_dashboard. Paginated.",
       inputSchema,
       outputSchema,
       scopeChallenge: requireScopes(SCOPES.read),

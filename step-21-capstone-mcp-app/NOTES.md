@@ -191,3 +191,18 @@ Before creating any resource, run `cf auth activate second-account .` in this fo
 - **Search by meaning covers the return rules and the catalog, not supplier terms.** The instruction's wording names supplier terms; the design interview chose return rules and the product catalog, so this follows the design. `find_products` merges exact SKU, words and meaning (reciprocal rank fusion) and abstains when nothing is close; `search_return_rules` cites title and lines or abstains.
 - **Retrieval question set.** `evals/retrieval.json`: 20 questions, ten per company (four answerable and one off-topic for the rules, the same for the catalog). `test/retrieval-eval.test.ts` runs it in CI through the tools with the test embedder, against `evals/retrieval-baseline.json` (16 of 16 found, 4 of 4 abstained). The bge-m3 threshold, 0.5, is carried over from step 20 (inferred) until the set is run with the real model in instruction 7.
 - **Cross-tenant proof.** Each company in the tenancy suite gets its own sample set. `test/tenancy/tools.test.ts` has an attempt for every one of the 21 tools, using the other company's SKUs, supplier ids, order numbers and document id outright, and checks as the owner that nothing of the victim's changed. `test/tenancy/database.test.ts` covers every new table and the view with the company filters removed.
+
+## Instruction 5: the four screens
+
+| The user wants to... | Tool | Screen |
+| --- | --- | --- |
+| see stock, or what is low, row by row | `list_stock_levels` | stock table |
+| order stock | `open_reorder_form` (new, saves nothing) | reorder form; its button calls `create_purchase_order` |
+| look at, receive or decide on one order | `get_purchase_order` | purchase-order card |
+| know how the stockroom is doing | `show_inventory_dashboard` (new) | KPI dashboard |
+
+- **Picking the screen.** Each screen has one tool. Its description names the screen in capitals, gives the user's typical words for it, and names the other screen tools for other intents. The widget resource descriptions say the same. `find_products` and `list_purchase_orders` say they answer in text and point to the screens. `test/stateless.test.ts` checks the mapping and that each description sends other intents elsewhere.
+- **What a widget may do by itself.** Read tools (Load more, low-stock filter, Refresh), `create_purchase_order` from the reorder form (the click is the confirmation; the order still waits for a manager) and `receive_purchase_order` from the card (safe to repeat). Approve, reject and cancel are never called by a widget: the card sends "Approve PO-12" to the chat, so the model calls the tool and the user types the confirmation, as for any manager decision.
+- **Untrusted text.** Names and notes are rendered by React as text. Messages a widget sends to the chat or the model carry SKUs, numbers and order numbers only.
+- **Money.** Tools now return `currency` with the cents (null until a manager saves settings); `formatCents` shows it in the company's currency.
+- **Open item for a separate commit.** Rule 4c in `scripts/check-architecture.sh` still says it has no canary because no widget imported `src/schemas/`. Now all four do, so a canary can be added. That changes a rule, so it goes in its own commit (AGENTS.md: never change a rule and the code it governs together).
