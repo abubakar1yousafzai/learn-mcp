@@ -56,15 +56,30 @@ describe("tool contract", () => {
   it("advertises a title, an output schema and the right annotations for every tool", async () => {
     const message = await rpc("tools/list");
     const tools = Object.fromEntries(message.result.tools.map((t: any) => [t.name, t]));
-    // Stockroom Inventory, instruction 3: the sales tools are gone and the
-    // company and member tools stay. Instruction 4 adds the inventory tools.
+    // Stockroom Inventory: the company and member tools (instruction 3) and
+    // the inventory tools (instruction 4).
     expect(Object.keys(tools).sort()).toEqual([
+      "add_return_rules_document",
+      "approve_purchase_order",
+      "cancel_purchase_order",
+      "create_purchase_order",
+      "find_products",
       "get_company_settings",
+      "get_purchase_order",
       "invite_member",
       "list_company_members",
       "list_my_companies",
+      "list_purchase_orders",
+      "list_stock_levels",
+      "list_suppliers",
+      "receive_purchase_order",
+      "record_stock_movement",
+      "reject_purchase_order",
       "remove_member",
+      "search_return_rules",
       "update_company_settings",
+      "upsert_product",
+      "upsert_supplier",
     ]);
 
     // The tools that write, and how. Every other tool only reads: safe to run
@@ -72,10 +87,29 @@ describe("tool contract", () => {
     //   invite_member            adds a pending invitation; again returns the same one
     //   update_company_settings  replaces the old values; the same values twice is the same
     //   remove_member            takes access away; again changes nothing more
+    //   record_stock_movement    adds a movement; the same idempotency key records once
+    //   create_purchase_order    each call is a new order
+    //   receive_purchase_order   adds the delivery once; again records nothing
+    //   approve/reject/cancel    commit or end an order; again is refused, changing nothing
+    //   upsert_product           by SKU; the same values twice is the same
+    //   upsert_supplier          without an id each call adds a supplier
+    //   add_return_rules_document  replaces a document's rules
+    const add = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+    const addEachTime = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
+    const destructive = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
     const writes: Record<string, object> = {
-      invite_member: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-      update_company_settings: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-      remove_member: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      invite_member: add,
+      update_company_settings: destructive,
+      remove_member: destructive,
+      record_stock_movement: add,
+      create_purchase_order: addEachTime,
+      receive_purchase_order: add,
+      approve_purchase_order: destructive,
+      reject_purchase_order: destructive,
+      cancel_purchase_order: destructive,
+      upsert_product: add,
+      upsert_supplier: addEachTime,
+      add_return_rules_document: destructive,
     };
     for (const tool of Object.values<any>(tools)) { // any: tools/list from the wire
       expect(tool.title).toBeTruthy();

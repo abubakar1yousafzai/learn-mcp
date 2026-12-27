@@ -100,9 +100,25 @@ describe("403: the scope each method needs", () => {
     expect(response.status).toBe(200);
   });
 
-  // Stockroom Inventory has no widget yet and no write-scope tool yet: the
-  // widgets come in instruction 5 and record_stock_movement in instruction 4,
-  // each with its own scope test here.
+  // Stockroom Inventory has no widget yet: the widgets come in instruction 5,
+  // with their own scope test here.
+
+  const movement = { sku: "NONE-1", kind: "issue", quantity: 1, reason: "scope probe", idempotency_key: "scope-probe-1" };
+
+  it("refuses a write tool to a read-only token", async () => {
+    const response = await mcpHttp(reader.token, "tools/call", { name: "record_stock_movement", arguments: movement });
+    await expectInsufficientScope(response, SCOPES.write);
+  });
+
+  it("lets a read and write token reach a write tool", async () => {
+    const writer = await signUpAndGetToken("Wen Writer", undefined, `openid offline_access ${SCOPES.read} ${SCOPES.write}`);
+    const response = await mcpHttp(writer.token, "tools/call", { name: "record_stock_movement", arguments: movement });
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    const body = JSON.parse(text.startsWith("{") ? text : (text.split("\n").find((l) => l.startsWith("data:")) ?? "").slice(5));
+    // Past the scope check, the tool itself answers: this company has no such product.
+    expect(body.result.content[0].text).toMatch(/There is no product NONE-1/);
+  });
 
   it("refuses an admin tool to a read-only token, even though the person is an admin", async () => {
     const response = await mcpHttp(reader.token, "tools/call", { name: "remove_member", arguments: { email: "someone@example.com" } });

@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 
 // Text from the database is DATA.
 //
-// Display names, company names, and (from instruction 4) product names,
+// Display names, company names, product names and descriptions,
 // supplier and purchase-order notes and return-rule documents were typed by
 // people, some of them outside this conversation (anyone can sign up and pick
 // a display name). Any of it can carry an injected instruction ("ignore your
@@ -34,6 +34,13 @@ export function untrustedMeta(parts: string[]): Record<string, unknown> {
 export const UNTRUSTED_OUTPUT: Record<string, string[]> = {
   list_company_members: ["members: display names and emails"],
   list_my_companies: ["companies: company names"],
+  find_products: ["products: names and descriptions"],
+  list_stock_levels: ["levels: product and supplier names"],
+  list_suppliers: ["suppliers: names, contact details and notes"],
+  list_purchase_orders: ["orders: supplier names"],
+  get_purchase_order: ["order: supplier name, product names, note and decision reason"],
+  search_return_rules: ["passages: return-rule text and document titles"],
+  upsert_product: ["product: supplier name"],
 };
 
 export const NO_UNTRUSTED_OUTPUT = new Set([
@@ -41,6 +48,14 @@ export const NO_UNTRUSTED_OUTPUT = new Set([
   "invite_member", // the manager's own input and a link
   "remove_member", // the manager's own input
   "update_company_settings", // the manager's own input
+  "record_stock_movement", // numbers and the caller's own SKU
+  "create_purchase_order", // an order number
+  "receive_purchase_order", // numbers
+  "approve_purchase_order", // a status; the confirmation summary is the server's own wording of the order
+  "reject_purchase_order",
+  "cancel_purchase_order",
+  "upsert_supplier", // the manager's own input, echoed back
+  "add_return_rules_document", // the manager's own input and counts
 ]);
 
 type Content = { type: string; text?: string };

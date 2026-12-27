@@ -77,12 +77,12 @@ All inputs and outputs are Zod 4 schemas wrapped in `z.object(...)`. Every tool 
 | `submit_po_draft` | staff, manager | `destructiveHint: false` | purchase-order card | Turns the draft into a submitted order and starts the approval Workflow |
 | `create_purchase_order` | staff, manager | `destructiveHint: false` | purchase-order card | Creates a submitted order from the reorder form and starts the approval Workflow |
 | `receive_purchase_order` | staff, manager | `idempotentHint: true` | purchase-order card | Records the delivery as receipt movements and tells the Workflow; receiving twice does nothing |
-| `approve_purchase_order` | manager | `destructiveHint: false`, elicitation confirmation | purchase-order card | Approves an order (it commits money), then the Workflow marks it sent |
-| `reject_purchase_order` | manager | `destructiveHint: false`, elicitation confirmation | purchase-order card | Rejects an order with a reason |
+| `approve_purchase_order` | manager | `destructiveHint: true`, elicitation confirmation | purchase-order card | Approves an order (it commits money), then the Workflow marks it sent |
+| `reject_purchase_order` | manager | `destructiveHint: true`, elicitation confirmation | purchase-order card | Rejects an order with a reason |
 | `cancel_purchase_order` | manager | `destructiveHint: true`, elicitation confirmation | purchase-order card | Cancels an order that is not yet received |
 | `upsert_product` | manager | `idempotentHint: true` | none | Adds or updates a product and its catalog embedding |
-| `upsert_supplier` | manager | `idempotentHint: true` | none | Adds or updates a supplier |
-| `add_return_rules_document` | manager | `idempotentHint: true` | none | Uploads or replaces a return-rules document and embeds its passages |
+| `upsert_supplier` | manager | `destructiveHint: false` | none | Adds or updates a supplier |
+| `add_return_rules_document` | manager | `destructiveHint: true` (replacing), confirmation when replacing | none | Uploads or replaces a return-rules document and embeds its passages |
 | `invite_member` | manager | `destructiveHint: false` | none | Invites a person as staff or manager |
 | `remove_member` | manager | `destructiveHint: true`, elicitation confirmation | none | Removes a member |
 | `update_company_settings` | manager | `idempotentHint: true`, elicitation confirmation | none | Changes the company's settings |
@@ -179,6 +179,15 @@ Before creating any resource, run `cf auth activate second-account .` in this fo
 
 - Removed: the sales tools and sales widgets, billing and Stripe, queues and imports, events, skills, the KV config cache, the sales report Workflow.
 - Kept: Better Auth and D1 setup (with SSO, extra 4), the tenant module and Neon helpers, the Durable Object base, confirmations, untrusted-text handling, observability, the widget build and the test setup.
-- Replaced: the old Neon migrations with a new set for the new project (instruction 3: connector role, tenants, company settings, audit log; instruction 4 adds the inventory tables).
+- Replaced: the old Neon migrations with a new set for the new project (instruction 3: connector role, tenants, company settings, audit log; instruction 4: the inventory tables and the return rules).
 - Roles renamed: `admin` and `member` in Better Auth are shown as `manager` and `staff` in every tool, error and test.
 - Architecture rules for the removed parts (the KV keys rule, the queue, events, report and usage binding rules) were removed with them; see "Changes to the rules" in `ARCHITECTURE.md`.
+
+## Instruction 4: schema, sample data and core tools
+
+- **Migrations.** `0005_inventory.sql` (suppliers, products, stock movements, the `stock_levels` view, purchase orders and their lines) and `0006_return_rules.sql` (rule documents and passages, HNSW indexes). Every table forces row-level security, every foreign key includes `org_id`, and the grants are the least the tools need: no `DELETE` on any business table except the rule tables (replacing a document deletes its old passages), and stock movements and order lines are written once, never changed.
+- **Sample data.** `db/sample-data.ts` holds two companies with nothing in common: Harbor Café Supply (`company-a`: cups, packaging, cold-chain supplies) and Northgate Facilities (`company-b`: cleaning and safety supplies), each with suppliers, products, opening stock, orders in each status and return rules. `npm run db:seed -- <org id> <company-a|company-b> [--prod] [--test]` loads one into a company, with bge-m3 embeddings through Workers AI (`.env.ai`) or the test embedder. The tests load the same sets.
+- **Tools.** 15 new tools (21 in all), as in the Tools table, with three differences from the plan: `approve_purchase_order` and `reject_purchase_order` are marked `destructiveHint: true` (each commits or ends an order for good, and asks the user to type the order's label); `upsert_supplier` is not idempotent (without a `supplier_id` each call adds a supplier); and approving sets the status directly until instruction 6 hands it to the approval Workflow.
+- **Search by meaning covers the return rules and the catalog, not supplier terms.** The instruction's wording names supplier terms; the design interview chose return rules and the product catalog, so this follows the design. `find_products` merges exact SKU, words and meaning (reciprocal rank fusion) and abstains when nothing is close; `search_return_rules` cites title and lines or abstains.
+- **Retrieval question set.** `evals/retrieval.json`: 20 questions, ten per company (four answerable and one off-topic for the rules, the same for the catalog). `test/retrieval-eval.test.ts` runs it in CI through the tools with the test embedder, against `evals/retrieval-baseline.json` (16 of 16 found, 4 of 4 abstained). The bge-m3 threshold, 0.5, is carried over from step 20 (inferred) until the set is run with the real model in instruction 7.
+- **Cross-tenant proof.** Each company in the tenancy suite gets its own sample set. `test/tenancy/tools.test.ts` has an attempt for every one of the 21 tools, using the other company's SKUs, supplier ids, order numbers and document id outright, and checks as the owner that nothing of the victim's changed. `test/tenancy/database.test.ts` covers every new table and the view with the company filters removed.

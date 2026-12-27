@@ -4,6 +4,9 @@ import { getAuth } from "../../src/auth/auth";
 import { MCP_URL, signInAndGetToken, signUpAndGetToken, type TestUser } from "../auth-helpers";
 import { needsConfirmation } from "../mcp-call";
 import { withOwnerDb } from "../owner-db";
+import { SAMPLE_DATA, type SampleSet } from "../../db/sample-data";
+import { seedCompany } from "../../db/seed";
+import { testEmbedAll, TEST_MODEL } from "../../src/ai/test-embedder";
 
 // The cross-tenant suite (book lesson 19.12; AGENTS.md "Proof"). Two
 // companies, both on the shared tier (Stockroom Inventory has no enterprise
@@ -17,13 +20,16 @@ import { withOwnerDb } from "../owner-db";
 // Each company gets its own settings, saved as the owner: A in JPY, B in CHF
 // (codes no tool text mentions),
 // with different day counts, so a leak of B's settings to A would show.
-// From instruction 4 each company also gets products, stock, suppliers and
-// purchase orders of its own here.
+// Each company also gets its own sample set (db/sample-data.ts): A is Harbor
+// Café Supply, B is Northgate Facilities, with different SKUs, suppliers and
+// return rules, embedded with the test embedder. A SKU, supplier or rule of
+// B's in A's answer is a leak.
 
 export type Company = {
   manager: TestUser; // the company's manager, connected for it
   staff: TestUser; // a staff member, connected for it
   label: "A" | "B";
+  sample: SampleSet;
   settings: { currency: string; default_lead_time_days: number; po_reminder_days: number };
 };
 
@@ -68,17 +74,32 @@ export async function twoCompanies(): Promise<Pair> {
   await seedSettings(aManager.orgId, aManager.userId, "A");
   await seedSettings(bManager.orgId, bManager.userId, "B");
 
+  await seedInventory(aManager.orgId, "company-a");
+  await seedInventory(bManager.orgId, "company-b");
+
   const aStaff = await addMember("Amir A-Staff", aManager);
   const bStaff = await addMember("Bea B-Staff", bManager);
 
   return {
-    a: { manager: aManager, staff: aStaff, label: "A", settings: SETTINGS.A },
-    b: { manager: bManager, staff: bStaff, label: "B", settings: SETTINGS.B },
+    a: { manager: aManager, staff: aStaff, label: "A", sample: "company-a", settings: SETTINGS.A },
+    b: { manager: bManager, staff: bStaff, label: "B", sample: "company-b", settings: SETTINGS.B },
   };
 }
 
-// Everything that would show that one of the victim's people, settings or
-// ids reached the caller.
+// The test embedder, as the Worker uses in tests (EMBEDDINGS = "test").
+export const TEST_EMBEDDER = { model: TEST_MODEL, embed: async (texts: string[]) => testEmbedAll(texts) };
+
+// Gives a company a sample set, as the owner, with its tenant set (db/seed.ts).
+export async function seedInventory(orgId: string, set: SampleSet): Promise<void> {
+  const report = await withOwnerDb((db) => seedCompany(db, orgId, set, TEST_EMBEDDER));
+  if (!report.seeded) throw new Error(`${orgId} already had inventory`);
+}
+
+// Words that appear only in one sample set's rules, to spot them elsewhere.
+const RULE_TRACE: Record<SampleSet, string> = { "company-a": "cold chain", "company-b": "restocking fee" };
+
+// Everything that would show that one of the victim's people, settings, ids,
+// products, suppliers or rules reached the caller.
 export function tracesOf(victim: Company): string[] {
   return [
     victim.manager.orgId,
@@ -89,6 +110,9 @@ export function tracesOf(victim: Company): string[] {
     victim.label === "A" ? "Ana A-Manager" : "Bilal B-Manager",
     victim.label === "A" ? "Amir A-Staff" : "Bea B-Staff",
     victim.settings.currency,
+    ...SAMPLE_DATA[victim.sample].products.map((p) => p.sku),
+    ...SAMPLE_DATA[victim.sample].suppliers.map((s) => s.name),
+    RULE_TRACE[victim.sample],
   ];
 }
 
@@ -149,3 +173,26 @@ export const settingsRow = (company: Company) =>
       )
     ).rows[0],
   );
+
+// ---- the owner's view, to prove an attempt changed nothing -------------------
+
+// A company's inventory as the owner sees it (bypasses row-level security):
+// products and stock, suppliers, orders and rules, in a stable order.
+export const inventoryOf = (company: Company) =>
+  withOwnerDb(async (db) => {
+    const orgId = company.manager.orgId;
+    const q = async (sql: string) => (await db.query(sql, [orgId])).rows;
+    return {
+      stock: await q("select p.sku, p.name, p.unit_cost_cents, p.supplier_id, p.active, s.on_hand from products p join stock_levels s using (org_id, product_id) where p.org_id = $1 order by p.sku"),
+      movements: await q("select count(*)::int as n from stock_movements where org_id = $1"),
+      suppliers: await q("select supplier_id, name, contact_email, lead_time_days, note from suppliers where org_id = $1 order by supplier_id"),
+      orders: await q("select po_number, status, supplier_id, decided_by, received_by from purchase_orders where org_id = $1 order by po_number"),
+      lines: await q("select count(*)::int as n from purchase_order_lines where org_id = $1"),
+      rules: await q("select d.document_id, d.version, p.first_line, p.content from rule_documents d join rule_passages p using (org_id, document_id) where d.org_id = $1 order by d.document_id, p.first_line"),
+    };
+  });
+
+// One of a company's ids, as the owner: what an attacker who guessed or
+// learned it would send.
+export const supplierIdOf = (company: Company) =>
+  withOwnerDb(async (db) => (await db.query<{ id: number }>("select min(supplier_id)::int as id from suppliers where org_id = $1", [company.manager.orgId])).rows[0]!.id);

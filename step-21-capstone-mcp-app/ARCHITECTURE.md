@@ -26,7 +26,7 @@ The script prints `ok` or `FAIL` for each rule, with the file and line of every 
 | `src/secrets.ts` | The only reader of the Worker's secrets |
 | `src/tools/` | One file per tool: its schema, description and handler |
 | `src/schemas/` | Zod schemas shared by tools, the Workflow and widgets |
-| `src/settings/` (and, from instruction 4, the inventory modules) | Business logic, called by tools with a connection from `src/db/` |
+| `src/settings/` and `src/inventory/` | Business logic, called by tools with a connection from `src/db/` |
 | `src/state/` | The UserState Durable Object and the only code that reaches it |
 | `src/widgets/`, `widgets/src/` | The MCP Apps widget pages, and their React source |
 | `src/ai/` | Embeddings for search by meaning (Workers AI, and a test embedder) |

@@ -1,0 +1,25 @@
+{
+  "about": "Retrieval question set for Stockroom Inventory's search by meaning (book lesson 19.16). Per company: four return-rule questions and one the rules don't answer, then four catalog questions and one the catalog has nothing for, in the user's own words rather than the document's. 'expect' is the rule that must come back in the top three (document id and its first line in db/sample-data.ts), the SKU that must be in find_products' top three, or 'abstain'. Scored by evals/score.ts; run in CI by test/retrieval-eval.test.ts with the test embedder.",
+  "questions": [
+    { "id": "a-r1", "company": "company-a", "kind": "rules", "question": "A cafe wants to send back a box of cups they never opened. Can they get a refund?", "expect": { "document": "returns", "first_line": 4 } },
+    { "id": "a-r2", "company": "company-a", "kind": "rules", "question": "A parcel arrived crushed. How long does the customer have to tell us?", "expect": { "document": "returns", "first_line": 6 } },
+    { "id": "a-r3", "company": "company-a", "kind": "rules", "question": "We sent the wrong product to a customer. Who pays to fix it?", "expect": { "document": "returns", "first_line": 7 } },
+    { "id": "a-r4", "company": "company-a", "kind": "rules", "question": "Can a customer return frozen food after it left the freezer?", "expect": { "document": "returns", "first_line": 8 } },
+    { "id": "a-r5", "company": "company-a", "kind": "rules", "question": "How do I train a new forklift driver?", "expect": "abstain" },
+    { "id": "a-p1", "company": "company-a", "kind": "products", "question": "a bag that keeps meals hot during delivery", "expect": { "sku": "BAG-INS" } },
+    { "id": "a-p2", "company": "company-a", "kind": "products", "question": "cups for takeaway coffee", "expect": { "sku": "CUP-12" } },
+    { "id": "a-p3", "company": "company-a", "kind": "products", "question": "something to seal cartons", "expect": { "sku": "TAPE-48" } },
+    { "id": "a-p4", "company": "company-a", "kind": "products", "question": "GLV-N100", "expect": { "sku": "GLV-N100" } },
+    { "id": "a-p5", "company": "company-a", "kind": "products", "question": "a forklift battery charger", "expect": "abstain" },
+    { "id": "b-r1", "company": "company-b", "kind": "rules", "question": "How many days do we have to send back unused stock, and is there a charge?", "expect": { "document": "returns", "first_line": 3 } },
+    { "id": "b-r2", "company": "company-b", "kind": "rules", "question": "A torch we bought is faulty. Can we swap it?", "expect": { "document": "returns", "first_line": 4 } },
+    { "id": "b-r3", "company": "company-b", "kind": "rules", "question": "Who has to approve sending back a big return?", "expect": { "document": "returns", "first_line": 5 } },
+    { "id": "b-r4", "company": "company-b", "kind": "rules", "question": "Can staff return a helmet they already wore?", "expect": { "document": "returns", "first_line": 6 } },
+    { "id": "b-r5", "company": "company-b", "kind": "rules", "question": "What is the wifi password for the office?", "expect": "abstain" },
+    { "id": "b-p1", "company": "company-b", "kind": "products", "question": "something to keep crews dry in the rain", "expect": { "sku": "PONCHO" } },
+    { "id": "b-p2", "company": "company-b", "kind": "products", "question": "a light for dark rooms", "expect": { "sku": "TRCH-LED" } },
+    { "id": "b-p3", "company": "company-b", "kind": "products", "question": "something to disinfect surfaces", "expect": { "sku": "DIS-5L" } },
+    { "id": "b-p4", "company": "company-b", "kind": "products", "question": "HLM-01", "expect": { "sku": "HLM-01" } },
+    { "id": "b-p5", "company": "company-b", "kind": "products", "question": "printer paper and labels", "expect": "abstain" }
+  ]
+}

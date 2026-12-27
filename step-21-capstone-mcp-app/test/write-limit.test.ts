@@ -31,6 +31,17 @@ const WRITE_ARGS: Record<string, Record<string, unknown>> = {
   update_company_settings: { po_reminder_days: 5 },
   invite_member: { email: "limit-probe@example.com" },
   remove_member: { email: "limit-probe@example.com" },
+  // This user's company has no inventory, so each is refused before writing:
+  // no such product, supplier, order or numbered rule.
+  record_stock_movement: { sku: "NONE-1", kind: "issue", quantity: 1, reason: "probe", idempotency_key: "probe-key-1" },
+  create_purchase_order: { supplier_id: 2147483647, lines: [{ sku: "NONE-1", quantity: 1 }] },
+  receive_purchase_order: { po_number: 1 },
+  approve_purchase_order: { po_number: 1 },
+  reject_purchase_order: { po_number: 1, reason: "probe" },
+  cancel_purchase_order: { po_number: 1 },
+  upsert_product: { sku: "NONE-1", name: "Probe", unit_cost_cents: 1, supplier_id: 2147483647 },
+  upsert_supplier: { supplier_id: 2147483647, name: "Probe" },
+  add_return_rules_document: { document_id: "probe", title: "Probe", text: "No numbered rules here." },
 };
 
 // A write that succeeds with no confirmation: inviting a new staff member.

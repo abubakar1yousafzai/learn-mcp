@@ -17,7 +17,8 @@
 //
 // Its similarities are not bge-m3's: its threshold is set separately (0.3 in
 // the book, against 0.5 to start for bge-m3), and the question set is run with
-// the real model to measure real retrieval.
+// the real model to measure real retrieval. Step 21: the concepts are
+// Stockroom Inventory's (return rules and the stockroom catalog).
 //
 // Pure TypeScript with no Worker imports, so Node can run it too.
 import { EMBEDDING_DIMENSIONS } from "./vectors.ts";
@@ -26,24 +27,25 @@ export const TEST_MODEL = "test-lexicon-v1";
 
 // Each concept's words. Plurals are folded to the singular before lookup.
 const CONCEPTS: string[][] = [
-  ["discount", "off", "reduction", "markdown", "cheaper", "deal", "percent", "%"],
-  ["return", "refund", "money", "exchange", "back", "restocking"],
-  ["credit", "terms", "net", "invoice", "bill", "pay", "payment", "paid", "unpaid", "due", "overdue", "owe", "late", "interest"],
-  ["approval", "approve", "approved", "manager", "sign", "permission", "authorise", "authorize", "owner"],
-  // Not "new": it is in too many sentences ("a new forklift driver") to
-  // mean "a new customer" on its own.
-  ["first", "first-time"],
-  ["opened", "unopened", "sealed", "used", "packaging"],
-  ["damaged", "broken", "faulty", "defective", "wrong"],
-  ["cold", "refrigerated", "fridge", "freezer", "chilled", "vaccine", "temperature", "frozen"],
-  ["clean", "cleaning", "cleaner", "scrub", "scrubber", "wipe", "mop", "spill", "dust"],
-  ["ship", "shipping", "post", "courier", "parcel", "box", "mailer", "deliver", "delivery", "label", "tape"],
-  ["food", "takeaway", "takeout", "coffee", "cup", "drink", "lid", "napkin", "container", "meal"],
-  ["paper", "print", "printer", "office", "receipt"],
-  ["day", "week", "month", "deadline", "within", "hour"],
-  ["bulk", "volume", "unit", "quantity", "large"],
-  ["limit", "maximum", "most", "cap", "up"],
-  ["hold", "stop", "block", "suspend"],
+  // Return rules.
+  ["return", "returned", "refund", "exchange", "exchanged", "swap", "back", "credit", "returnable"],
+  ["damaged", "broken", "faulty", "defective", "smashed", "crushed", "dented", "leaking", "cracked"],
+  ["day", "week", "month", "deadline", "within", "hour", "long", "time"],
+  ["opened", "unopened", "sealed", "used", "packaging", "original"],
+  ["fee", "charge", "restocking", "cost", "percent", "%"],
+  ["photo", "picture", "proof", "evidence", "report", "reported", "notify", "tell"],
+  ["wrong", "incorrect", "mistake", "mixed"],
+  ["approval", "approve", "manager", "permission", "authorise", "authorize"],
+  // The catalog.
+  ["waterproof", "rain", "rainproof", "weatherproof", "water", "wet", "dry", "outdoor"],
+  ["cold", "frozen", "chilled", "fridge", "freezer", "temperature", "insulated", "cooler", "ice"],
+  ["clean", "cleaning", "cleaner", "mop", "wipe", "spill", "scrub", "disinfect", "dust"],
+  ["glove", "hand", "nitrile", "latex"],
+  ["ship", "shipping", "box", "carton", "parcel", "tape", "pack", "packing", "mailer", "wrap", "courier"],
+  ["food", "takeaway", "cup", "lid", "coffee", "drink", "napkin", "container", "meal"],
+  ["paper", "print", "printer", "label", "receipt", "sticker"],
+  ["safety", "protect", "protective", "vest", "helmet", "goggle", "ppe", "visible", "reflective"],
+  ["light", "lamp", "torch", "bulb", "led", "flashlight", "dark"],
 ];
 const CONCEPT_OF = new Map<string, number>(CONCEPTS.flatMap((words, index) => words.map((word) => [word, index])));
 const CONCEPT_SLOTS = 64;

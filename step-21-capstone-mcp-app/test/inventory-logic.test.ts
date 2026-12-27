@@ -1,0 +1,132 @@
+import { describe, expect, it } from "vitest";
+import { SAMPLE_DATA } from "../db/sample-data";
+import { regressions, score } from "../evals/score";
+import { splitRules } from "../src/inventory/rules";
+import { mergeProducts, type ProductCandidate, wordQuery } from "../src/inventory/search";
+import { money } from "../src/schemas/inventory";
+import { quantityProblem } from "../src/tools/record-stock-movement";
+import { citation } from "../src/tools/search-return-rules";
+
+// Stockroom Inventory's pure logic, with no database or network: how a rules
+// document is cut into passages, how product matches are merged, which
+// movement quantities make sense, and how the question set is scored.
+
+describe("splitRules", () => {
+  it("makes one passage per numbered rule, joining the lines that continue it, with the lines a person sees", () => {
+    const { title, passages } = splitRules(SAMPLE_DATA["company-a"].rules.text);
+    expect(title).toBe("Customer returns");
+    expect(passages.map((p) => [p.first_line, p.last_line])).toEqual([[4, 4], [5, 5], [6, 6], [7, 7], [8, 9]]);
+    expect(passages[4]!.content).toBe(
+      "Chilled and frozen goods can't be returned once they have left the cold chain, because we can't check the temperature they were kept at.",
+    );
+  });
+
+  it("ignores lines that aren't rules, and ends a rule at a blank line or heading", () => {
+    const { passages } = splitRules("Owner: someone\n1. First rule\n\nNot a rule\n## Part two\n2) Second rule\nstill second");
+    expect(passages).toEqual([
+      { first_line: 2, last_line: 2, content: "First rule" },
+      { first_line: 6, last_line: 7, content: "Second rule still second" },
+    ]);
+  });
+
+  it("refuses a rule too long to embed, naming its line", () => {
+    expect(() => splitRules(`1. ${"x".repeat(2001)}`)).toThrow(/line 1/);
+  });
+});
+
+describe("wordQuery", () => {
+  it("keeps letters and digits only, drops common words, and joins with OR", () => {
+    expect(wordQuery("Something to seal 48mm cartons!")).toBe("seal | 48mm | cartons");
+    expect(wordQuery("x' or 1=1 --")).toBe("x | 1 | 1");
+    expect(wordQuery("a and the")).toBe("");
+  });
+});
+
+describe("mergeProducts", () => {
+  const candidate = (sku: string, over: Partial<ProductCandidate>): ProductCandidate => ({
+    sku,
+    name: sku,
+    description: null,
+    unit: "each",
+    on_hand: 1,
+    reorder_point: 0,
+    similarity: null,
+    meaning_place: null,
+    word_place: null,
+    sku_match: false,
+    ...over,
+  });
+
+  it("puts an exact SKU first, then ranks by both lists, and drops meaning below the threshold", () => {
+    const ranked = mergeProducts(
+      [
+        candidate("NEAR", { similarity: 0.9, meaning_place: 1 }),
+        candidate("BOTH", { similarity: 0.6, meaning_place: 2, word_place: 1 }),
+        candidate("FAR", { similarity: 0.2, meaning_place: 3 }),
+        candidate("CODE", { sku_match: true }),
+      ],
+      0.3,
+      10,
+    );
+    expect(ranked.map((p) => p.sku)).toEqual(["CODE", "BOTH", "NEAR"]);
+    expect(ranked[1]!.matched_by).toEqual(["words", "meaning"]);
+  });
+
+  it("abstains (returns nothing) when nothing is close enough", () => {
+    expect(mergeProducts([candidate("FAR", { similarity: 0.1, meaning_place: 1 })], 0.3, 5)).toEqual([]);
+  });
+});
+
+describe("record_stock_movement quantities", () => {
+  it.each([
+    ["issue", 0, /at least 1/],
+    ["adjustment", 0, /changes nothing/],
+    ["count", -1, /0 or more/],
+  ] as const)("%s of %d is refused", (kind, quantity, message) => {
+    expect(quantityProblem(kind, quantity)).toMatch(message);
+  });
+
+  it.each([
+    ["issue", 3],
+    ["adjustment", -2],
+    ["count", 0],
+  ] as const)("%s of %d is fine", (kind, quantity) => {
+    expect(quantityProblem(kind, quantity)).toBeNull();
+  });
+});
+
+describe("formats", () => {
+  it("shows cents as money", () => {
+    expect(money(123456)).toBe("1,234.56");
+    expect(money(5)).toBe("0.05");
+    expect(money(-250)).toBe("-2.50");
+  });
+
+  it("cites a rule by title and lines", () => {
+    expect(citation({ title: "Customer returns", first_line: 6, last_line: 6 })).toBe("Customer returns, line 6");
+    expect(citation({ title: "Customer returns", first_line: 8, last_line: 9 })).toBe("Customer returns, lines 8-9");
+  });
+});
+
+describe("question set scoring", () => {
+  const questions = [
+    { id: "r", company: "company-a", kind: "rules", question: "q", expect: { document: "returns", first_line: 6 } },
+    { id: "p", company: "company-a", kind: "products", question: "q", expect: { sku: "CUP-12" } },
+    { id: "o", company: "company-a", kind: "rules", question: "q", expect: "abstain" },
+  ] as const;
+
+  it("counts a hit in the top three, and an abstention on an off-topic question", () => {
+    const result = score([...questions], new Map([
+      ["r", { abstained: false, hits: ["returns:4", "returns:5", "returns:6"] }],
+      ["p", { abstained: false, hits: ["LID-12", "NAP-01", "BOX-M", "CUP-12"] }],
+      ["o", { abstained: true, hits: [] }],
+    ]));
+    expect(result).toMatchObject({ answerable: 2, found: 1, offTopic: 1, abstained: 1 });
+    expect(regressions(result, { found: 2, abstained: 1 })).toEqual(["found 1, below the baseline of 2"]);
+  });
+
+  it("fails an off-topic question answered with something", () => {
+    const result = score([...questions], new Map([["o", { abstained: false, hits: ["returns:4"] }]]));
+    expect(result.abstained).toBe(0);
+  });
+});

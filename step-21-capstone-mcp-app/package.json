@@ -17,6 +17,8 @@
     "db:migrate": "node --env-file-if-exists=.env.migrate scripts/migrate.ts",
     "db:migrate:all": "node --env-file-if-exists=.env.migrate scripts/migrate.ts --all",
     "db:tenant": "node --env-file-if-exists=.env.migrate scripts/set-tenant.ts",
+    "db:seed": "node --env-file-if-exists=.env.migrate --env-file-if-exists=.env.ai scripts/seed.ts",
+    "eval:retrieval:ci": "vitest run test/retrieval-eval.test.ts",
     "check:architecture": "bash scripts/check-architecture.sh",
     "auth:generate": "auth generate --config auth.config.ts --output schema/better-auth.sql --yes"
   },

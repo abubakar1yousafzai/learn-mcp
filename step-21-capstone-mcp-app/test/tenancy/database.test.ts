@@ -12,8 +12,30 @@ import { expectNoTraceOf, type Pair, rpc, tool, twoCompanies } from "./fixtures"
 // database, so the victim's rows are always within reach of a query: only
 // the policy stands between them.
 
-// Every business table. Instruction 4 adds the inventory tables here.
-const TABLES = ["tenants", "company_settings", "audit_log"] as const;
+// Every business table, and the stock_levels view (security_invoker, so the
+// tables' policies apply through it). twoCompanies seeds both companies'
+// inventory, so every one holds rows of both.
+const TABLES = [
+  "tenants",
+  "company_settings",
+  "audit_log",
+  "suppliers",
+  "products",
+  "stock_movements",
+  "stock_levels",
+  "purchase_orders",
+  "purchase_order_lines",
+  "rule_documents",
+  "rule_passages",
+] as const;
+
+// Arguments for the read tools that need some, so each really runs its
+// queries with the filters removed.
+const READ_ARGS: Record<string, Record<string, unknown>> = {
+  find_products: { looking_for: "gloves to protect hands" },
+  get_purchase_order: { po_number: 1 },
+  search_return_rules: { question: "Can a damaged item be returned?" },
+};
 
 let pair: Pair;
 beforeAll(async () => {
@@ -84,6 +106,10 @@ describe("the Worker's role can't switch row-level security off", () => {
     ["disable RLS on the table", "alter table company_settings disable row level security"],
     ["empty a table", "truncate company_settings"],
     ["change the audit log", "delete from audit_log"],
+    ["rewrite stock history", "update stock_movements set quantity = 1000"],
+    ["delete stock history", "delete from stock_movements"],
+    ["delete a purchase order", "delete from purchase_orders"],
+    ["delete a product", "delete from products"],
   ])("refuses to %s", async (_what, sql) => {
     await expect(
       withTenant(pair.a.manager.orgId, async (db) => {
@@ -132,14 +158,22 @@ describe.each(directions)("every read tool, %s, with its WHERE clauses removed",
     stripCompanyFilters();
     try {
       for (const t of tools.filter((t) => t.annotations?.readOnlyHint)) {
-        const { status, message: answer } = await rpc(attacker.manager.token, "tools/call", { name: t.name, arguments: {} }, t.name);
+        const { status, message: answer } = await rpc(
+          attacker.manager.token,
+          "tools/call",
+          { name: t.name, arguments: READ_ARGS[t.name] ?? {} },
+          t.name,
+        );
         expect(status, t.name).toBe(200);
+        expect(answer.result?.isError, `${t.name}: ${JSON.stringify(answer)}`).not.toBe(true);
         expectNoTraceOf(victim, answer, `${t.name} without WHERE`);
       }
     } finally {
       vi.restoreAllMocks();
     }
     // The filters really were removed, from the tools' own queries.
-    expect(stripped.some((sql) => /from company_settings/.test(sql))).toBe(true);
+    for (const table of ["company_settings", "products", "suppliers", "purchase_orders", "rule_passages"]) {
+      expect(stripped.some((sql) => new RegExp(`from ${table}\\b`).test(sql)), table).toBe(true);
+    }
   }, 120_000);
 });

@@ -7,7 +7,7 @@ import { changeFrom, dateRange, formatCount, formatMoney, monthLabel } from "../
 // matters, so a wrong edge case shows up in milliseconds with its input.
 // The integration tests over MCP (test/two-users.test.ts and the rest) prove
 // the same code works behind sign-in, validation and row-level security.
-// Instruction 4 adds the inventory logic (stock levels, reorder amounts).
+// The inventory logic has its own file: test/inventory-logic.test.ts.
 
 describe("plain text", () => {
   it("one plain line refuses line breaks, tabs and invisible characters", () => {

@@ -5,6 +5,19 @@ import { registerListCompanyMembers } from "./tools/list-company-members";
 import { registerListMyCompanies } from "./tools/list-my-companies";
 import { registerRemoveMember } from "./tools/remove-member";
 import { registerUpdateCompanySettings } from "./tools/update-company-settings";
+import { registerFindProducts } from "./tools/find-products";
+import { registerListStockLevels } from "./tools/list-stock-levels";
+import { registerListSuppliers } from "./tools/list-suppliers";
+import { registerListPurchaseOrders } from "./tools/list-purchase-orders";
+import { registerGetPurchaseOrder } from "./tools/get-purchase-order";
+import { registerRecordStockMovement } from "./tools/record-stock-movement";
+import { registerCreatePurchaseOrder } from "./tools/create-purchase-order";
+import { registerReceivePurchaseOrder } from "./tools/receive-purchase-order";
+import { registerDecidePurchaseOrder } from "./tools/decide-purchase-order";
+import { registerUpsertProduct } from "./tools/upsert-product";
+import { registerUpsertSupplier } from "./tools/upsert-supplier";
+import { registerSearchReturnRules } from "./tools/search-return-rules";
+import { registerAddReturnRulesDocument } from "./tools/add-return-rules-document";
 import { registerWidgetResources } from "./widgets/resources";
 import { markUntrustedOutput } from "./tools/untrusted";
 import { limitReadTools } from "./tools/read-limit";
@@ -34,13 +47,34 @@ export function createServer(): McpServer {
   // The company: which ones the user is in, its settings, and its people.
   // The manager-only ones check the role themselves. Every one reads the
   // company from the verified token (tenantOf), never from its input.
-  // Products, stock, suppliers and purchase orders come in instruction 4.
   registerListMyCompanies(server);
   registerGetCompanySettings(server);
   registerUpdateCompanySettings(server); // managers only
   registerListCompanyMembers(server); // managers only
   registerInviteMember(server); // managers only
   registerRemoveMember(server); // managers only
+
+  // Stock, products and suppliers. Anyone reads and records movements;
+  // managers change the catalog and the supplier list.
+  registerFindProducts(server); // search by meaning, cites a SKU or abstains
+  registerListStockLevels(server);
+  registerListSuppliers(server);
+  registerRecordStockMovement(server); // staff and managers
+  registerUpsertProduct(server); // managers only
+  registerUpsertSupplier(server); // managers only
+
+  // Purchase orders. Anyone submits and receives; managers approve, reject
+  // and cancel, each confirmed by the user. Instruction 6 adds the draft and
+  // the approval Workflow.
+  registerListPurchaseOrders(server);
+  registerGetPurchaseOrder(server);
+  registerCreatePurchaseOrder(server);
+  registerReceivePurchaseOrder(server);
+  registerDecidePurchaseOrder(server); // approve, reject, cancel: managers only
+
+  // Return rules, searchable by meaning (cites document and lines, or abstains).
+  registerSearchReturnRules(server);
+  registerAddReturnRulesDocument(server); // managers only
 
   // The widgets (MCP Apps): none until instruction 5.
   registerWidgetResources(server);

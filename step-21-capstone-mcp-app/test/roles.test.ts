@@ -5,9 +5,21 @@ import { withOwnerDb } from "./owner-db";
 // The connector role stockroom_app, as migration 0001 made it on this run's
 // fresh branch. The Worker connects as it, so its powers are the Worker's
 // powers: if one of these fails, a bug in a tool could do more than the
-// grants below allow. Instruction 4 adds the inventory tables here.
+// grants below allow.
 
-const BUSINESS_TABLES = ["tenants", "company_settings", "audit_log"];
+const BUSINESS_TABLES = [
+  "tenants",
+  "company_settings",
+  "audit_log",
+  "suppliers",
+  "products",
+  "stock_movements",
+  "stock_levels",
+  "purchase_orders",
+  "purchase_order_lines",
+  "rule_documents",
+  "rule_passages",
+];
 
 // Runs a statement as the connector inside a transaction that is always
 // rolled back, so a check that wrongly succeeds still changes nothing.
@@ -61,7 +73,7 @@ describe("what the connector may do", () => {
     }
   });
 
-  it("may save company settings and append to the audit log, and nothing else", async () => {
+  it("may write only what the tools need, and nothing else", async () => {
     const { rows } = await withOwnerDb((db) =>
       db.query<{ table_name: string; privilege_type: string }>(
         `select table_name, privilege_type from information_schema.role_table_grants
@@ -69,13 +81,34 @@ describe("what the connector may do", () => {
           order by table_name, privilege_type`,
       ),
     );
-    expect(rows).toEqual([
-      // 0004: the audit log is append-only: insert, never update or delete.
-      { table_name: "audit_log", privilege_type: "INSERT" },
-      // 0003: update_company_settings creates the row once, then changes it.
-      { table_name: "company_settings", privilege_type: "INSERT" },
-      { table_name: "company_settings", privilege_type: "UPDATE" },
-    ]);
+    // Sorted here, not by the database, so its collation can't change the order.
+    const key = (r: { table_name: string; privilege_type: string }) => `${r.table_name} ${r.privilege_type}`;
+    expect(rows.map(key).sort()).toEqual(
+      [
+        // 0004: the audit log is append-only: insert, never update or delete.
+        "audit_log INSERT",
+        // 0003: update_company_settings creates the row once, then changes it.
+        "company_settings INSERT",
+        "company_settings UPDATE",
+        // 0005: products, suppliers and orders are added and changed, never
+        // deleted; order lines and stock movements are written once, never
+        // changed (a mistake is corrected by another movement).
+        "products INSERT",
+        "products UPDATE",
+        "purchase_order_lines INSERT",
+        "purchase_orders INSERT",
+        "purchase_orders UPDATE",
+        "stock_movements INSERT",
+        "suppliers INSERT",
+        "suppliers UPDATE",
+        // 0006: replacing a return-rules document deletes its old passages.
+        "rule_documents DELETE",
+        "rule_documents INSERT",
+        "rule_documents UPDATE",
+        "rule_passages DELETE",
+        "rule_passages INSERT",
+      ].sort(),
+    );
   });
 });
 
