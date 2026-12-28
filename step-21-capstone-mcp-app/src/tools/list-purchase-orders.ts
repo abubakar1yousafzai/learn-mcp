@@ -4,7 +4,8 @@ import { z } from "zod";
 import { SCOPES } from "../auth/scopes";
 import { forTenant } from "../db/tenant";
 import { listPurchaseOrders, PO_FILTERS } from "../inventory/purchase-orders";
-import { money, poLabel, type PoSummary, poSummarySchema } from "../schemas/inventory";
+import { companyCurrency } from "../inventory/dashboard";
+import { currencyNote, money, poLabel, type PoSummary, poSummarySchema } from "../schemas/inventory";
 import { tenantOf } from "../tenant/context";
 import { storageError } from "./errors";
 import { pageSize, poNumber } from "./inventory-inputs";
@@ -44,10 +45,16 @@ export function registerListPurchaseOrders(server: McpServer): void {
     async ({ show, before_po_number, limit }, ctx) => {
       const { orgId } = tenantOf(ctx);
       let page: { orders: PoSummary[]; next_before: number | null };
+      let currency: string | null;
       try {
-        page = await forTenant(ctx, (db) => listPurchaseOrders(db, orgId, { filter: show, before: before_po_number ?? null, limit }), {
-          snapshot: true,
-        });
+        ({ page, currency } = await forTenant(
+          ctx,
+          async (db) => ({
+            page: await listPurchaseOrders(db, orgId, { filter: show, before: before_po_number ?? null, limit }),
+            currency: await companyCurrency(db, orgId),
+          }),
+          { snapshot: true },
+        ));
       } catch (error) {
         return storageError("list_purchase_orders", error);
       }
@@ -58,7 +65,7 @@ export function registerListPurchaseOrders(server: McpServer): void {
       );
       const head = page.orders.length === 0 ? `No ${show === "all" ? "" : `${show} `}purchase orders.` : `${page.orders.length} purchase order(s):`;
       return {
-        content: [{ type: "text", text: [head, ...lines].join("\n") + (page.next_before ? "\nMore on the next page." : "") }],
+        content: [{ type: "text", text: [head, ...lines].join("\n") + (page.next_before ? "\nMore on the next page." : "") + (lines.length ? `\n${currencyNote(currency)}` : "") }],
         structuredContent: { orders: page.orders, next_before_po_number: page.next_before },
       };
     },

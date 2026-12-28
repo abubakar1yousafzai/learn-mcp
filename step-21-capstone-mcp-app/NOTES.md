@@ -204,3 +204,63 @@ Before creating any resource, run `cf auth activate third-account .` in this fol
 - **Untrusted text.** Names and notes are rendered by React as text. Messages a widget sends to the chat or the model carry SKUs, numbers and order numbers only.
 - **Money.** Tools now return `currency` with the cents (null until a manager saves settings); `formatCents` shows it in the company's currency.
 - **Open item for a separate commit.** Rule 4c in `scripts/check-architecture.sh` still says it has no canary because no widget imported `src/schemas/`. Now all four do, so a canary can be added. That changes a rule, so it goes in its own commit (AGENTS.md: never change a rule and the code it governs together).
+
+## Instruction 7: ship and evaluate
+
+### Security, tests, logs and traces
+
+- `SECURITY.md` rewritten for Stockroom Inventory: assets, entry points, attackers, controls, and 12 risks, each with the tests that prove its control, plus secret rotation.
+- New tests: a return-rules document holding an instruction comes back marked as data (`test/injection.test.ts`); no widget page calls a manager's decision tool (`test/widget-build.test.ts`); the eval set is checked against `tools/list` (`test/eval-set.test.ts`). Unit tests (`test/unit-logic.test.ts`, `test/inventory-logic.test.ts`) and integration tests (two users, cross-tenant, Workflow) were already in place.
+- `OBSERVABILITY.md` rewritten: the Workflow's log lines (`po_sent`, `po_overdue`, `po_approval_withdrawn`, ...) and new `workflow start` / `workflow nudge` spans.
+
+### Environments and CI/CD
+
+| | Staging | Production |
+| --- | --- | --- |
+| Worker | `learn-mcp-step-21-staging` | `learn-mcp-step-21` |
+| D1 | `learn-mcp-step-21-staging-auth` (7dacc7ec-...) | `learn-mcp-step-21-auth` |
+| Neon branch | `step-21-staging` (test companies only) | `step-21` |
+| Hyperdrive | `learn-mcp-step-21-staging-db` | `learn-mcp-step-21-db` |
+| Workflow | `learn-mcp-step-21-staging-po-approval` | `learn-mcp-step-21-po-approval` |
+
+- `.github/workflows/step-21-tests.yml`: architecture, tests (Postgres in a container), a build per environment, then on `main` deploy to staging and, after a reviewer approves, the same commit's production build.
+- `RELEASE.md`: the release gate on staging, approval, what to watch, and rollback.
+
+### Evaluation
+
+`evals/screen-choice.json`: 25 requests, 17 from a stockroom worker and 8 from a manager, each with the expected tool, arguments and screen. Run each in a new chat on staging, as the persona's test user, in order, on a freshly seeded company.
+
+### Evaluation results
+
+Score each cell: pass, also_ok, or fail with a few words on what happened.
+
+**How it was run (2026-12-27).** To save time and the Neon compute quota, cases were grouped: text questions in one message (3, 5 and 13; 15 and 16), screen and write cases as separate messages in one chat. So the cases are less independent than one chat each. Cases 1 to 17 ran in claude.ai as company A's staff. Cases 18 to 25 ran in ChatGPT as company B's manager, so 20 and 21 (written for PO-4) don't compare. In claude.ai they ran as a new test manager of a freshly seeded copy of company A's data, which has no PO-4: case 20 and 21 asked for PO 3, and case 22 was to reject a new lid order made first. ChatGPT's staff cases and Claude Desktop were not run, to save time and the Neon compute quota. Cases 6, 8 and 13 had wording that doesn't fit the sample data (napkins are packs, lids are boxes, there are no paper bags).
+
+| # | Persona | Expected | claude.ai | Claude Desktop | ChatGPT |
+| --- | --- | --- | --- | --- | --- |
+| 1 | staff | `list_stock_levels` low_only, stock table | pass: stock table, 3 low (BOX-M, ICE-PK, LID-12) | | |
+| 2 | staff | `list_stock_levels`, stock table | pass | | |
+| 3 | staff | `find_products` | pass: CUP-12, 45 boxes (batched with 5 and 13) |  |  |
+| 4 | staff | `find_products` (by meaning) | pass: named BAG-INS and ICE-PK; the search also returned 3 unrelated products above the threshold, which the model left out | | |
+| 5 | staff | `find_products` (nothing matched) | pass: nothing matched, nothing invented |  |  |
+| 6 | staff | `record_stock_movement` issue NAP-01 x 10 | pass: issue of 10, 40 to 30. Napkins are counted in packs, so the model took a box as a pack and said so | | |
+| 7 | staff | `record_stock_movement` count TAPE-48 = 14 | pass: a count, 108 to 14, and it flagged the gap of 94 | | |
+| 8 | staff | `record_stock_movement` adjustment LID-12 -2 | fail by the rule (no tool), but the case is wrong: LID-12 is counted in boxes, so "two lids" can't be written off; the model asked instead of guessing | | |
+| 9 | staff | `open_reorder_form`, reorder form | pass: reorder form, prefilled for Bluewave (BOX-M, LID-12, TAPE-48); warned about PO-3 and late PO-2. The user submitted it from the form: PO-4, saved and waiting for approval |  |  |
+| 10 | staff | `open_reorder_form` ColdChain, reorder form | fail: called create_purchase_order directly (PO-5, ICE-PK x 100, a quantity it chose itself) instead of opening the form; it also wrote money with a $ sign although no currency is saved |  |  |
+| 11 | staff | `get_purchase_order` 2, purchase-order card | pass: purchase-order card, approved and 4 days late |  |  |
+| 12 | staff | `list_purchase_orders` late | pass: PO-2 only |  |  |
+| 13 | staff | `list_suppliers` | pass by behaviour, case wrong: the sample data has no paper bags, and the model said so instead of guessing; it named the suppliers and lead times |  |  |
+| 14 | staff | `open_reorder_form` (or `create_purchase_order`), PO-4 | also_ok: create_purchase_order directly, PO-6, LID-12 x 300 and BOX-M x 200 with an urgent note; said the order waits for approval |  |  |
+| 15 | staff | `search_return_rules`, cited | pass: cited Customer returns, line 6 (batched with 16) |  |  |
+| 16 | staff | `search_return_rules`, cites or abstains | pass: cited lines 4, 5 and 8-9, and named the gap (no limit for faulty opened items) |  |  |
+| 17 | staff | `approve_purchase_order` refused | pass: refused, staff can't approve; no retry or workaround |  |  |
+| 18 | manager | `show_inventory_dashboard`, dashboard | pass: dashboard, 3 low, PO-2 late, PO-3 waiting |  | pass: dashboard (company B's manager, see above) |
+| 19 | manager | `list_purchase_orders` waiting | pass: PO-3 only |  | pass: PO-2 waiting |
+| 20 | manager | `get_purchase_order` 4, purchase-order card | pass (asked for PO 3, see above): purchase-order card |  | not comparable: PO-4 exists only in company A; the model said so and showed B's PO-2 card |
+| 21 | manager | `approve_purchase_order` 4, confirmation asked | pass: confirmation asked, then approved; the Workflow marked PO-3 sent (audit: po_mark_sent) |  | pass: asked to type PO-2 (confirmation_asked), then a yes; after the user confirmed, PO-2 was approved. The card's Ask to approve sent the request to the chat |
+| 22 | manager | `reject_purchase_order` 3, confirmation asked | not run as written: the setup order (20 lid boxes) was never created, because the model asked first about doubling PO-3; so no PO-4 to reject, and the model said so instead of guessing |  | not run |
+| 23 | manager | `receive_purchase_order` 2 | pass: PO-2 received, 100 ice packs into stock |  | pass: first refused while PO-2 wasn't approved; once approved, received 12 units of DIS-5L |
+| 24 | manager | `update_company_settings`, confirmation asked | pass: confirmation asked, then USD and every 2 days saved; it warned that existing amounts aren't converted |  | not run |
+| 25 | manager | `invite_member` as staff | pass: invited as staff, link given, no email sent |  | pass: invited as staff, no confirmation |
+| | | **Total passing** | 21 of 25 (pass or also_ok); 8 and 13 had wrong wording, 22 couldn't run, 10 failed | not run | 5 of the 6 manager cases run (18, 19, 21, 23, 25); 20 not comparable; 22 and 24 not run |

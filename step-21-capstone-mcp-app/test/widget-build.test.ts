@@ -3,8 +3,7 @@ import { describe, expect, it } from "vitest";
 
 // Every page the widget build made, read exactly as the Worker reads it (a
 // .html file becomes a string). `npm test` builds the widgets first.
-// Stockroom Inventory has no widget until instruction 5, so the list may be
-// empty; each widget added then is checked here without a change to this file.
+// Each widget added later is checked here without a change to this file.
 const PAGES = import.meta.glob<string>("../widgets/dist/*.html", { query: "?raw", import: "default", eager: true });
 
 // The widget build (scripts/build-widgets.ts) must give the Worker pages it
@@ -28,5 +27,13 @@ describe("the widget build", () => {
 
   it("keeps the server's SQL and tenant code out of the pages", () => {
     for (const page of Object.values(PAGES)) expect(page).not.toMatch(/set_config|org_id|from products/);
+  });
+
+  // A manager's decision needs the user to type a confirmation, which only
+  // the tool's own call can ask for. So no widget calls a decision tool
+  // itself: the purchase-order card sends "Approve PO-12" to the chat instead
+  // (SECURITY.md, R11).
+  it("never calls a manager's decision tool from a page", () => {
+    for (const page of Object.values(PAGES)) expect(page).not.toMatch(/(approve|reject|cancel)_purchase_order/);
   });
 });

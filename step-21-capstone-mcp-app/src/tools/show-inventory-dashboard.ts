@@ -5,7 +5,7 @@ import { z } from "zod";
 import { SCOPES } from "../auth/scopes";
 import { forTenant } from "../db/tenant";
 import { type InventoryDashboard, inventoryDashboard } from "../inventory/dashboard";
-import { dashboardOutputSchema as outputSchema, money, poLabel } from "../schemas/inventory";
+import { currencyNote, dashboardOutputSchema as outputSchema, money, poLabel } from "../schemas/inventory";
 import { tenantOf } from "../tenant/context";
 import { INVENTORY_DASHBOARD_URI } from "../widgets/resources";
 import { storageError } from "./errors";
@@ -24,6 +24,10 @@ function summary(d: InventoryDashboard): string {
     ...(d.low.length ? [`Low: ${d.low.map((l) => `${l.sku} (${l.on_hand} on hand)`).join(", ")}.`] : []),
     ...(d.late.length ? [`Late: ${d.late.map((o) => `${poLabel(o.po_number)} expected ${o.expected_date}`).join(", ")}.`] : []),
     ...(d.waiting.length ? [`Waiting: ${d.waiting.map((o) => poLabel(o.po_number)).join(", ")}.`] : []),
+    currencyNote(d.currency),
+    // VERIFICATION.md, M4: a host may show the dashboard collapsed, so the
+    // reply must carry the answer on its own.
+    "Give the user these figures in your reply too: don't only point to the dashboard, which they may not see.",
   ].join("\n");
 }
 

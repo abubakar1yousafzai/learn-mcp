@@ -1,0 +1,244 @@
+# Step 21 (Stockroom Inventory) in CI, on every push to any branch (and on
+# pull requests):
+# - architecture: scripts/check-architecture.sh (ARCHITECTURE.md), its own job
+#   with no secrets and no install, so a boundary crossing fails in seconds.
+# - test: the type check, the widget build, the retrieval question set, then
+#   every other test (unit, integration, cross-tenant, security, the approval
+#   Workflow and the screen-choice eval-set check).
+# - build: once per environment (staging, production), kept as artifacts.
+# - on main: deploy-staging uploads the staging build; deploy-production then
+#   waits for a reviewer's approval in the "production" environment and
+#   uploads the production build of the same commit. RELEASE.md is the
+#   checklist the reviewer follows before approving (the manual eval pass and
+#   the level 3 and 4 checks on staging).
+#
+# The retrieval question set runs with the test embedder (EMBEDDINGS=test), so
+# CI needs no Cloudflare login and no Workers AI token.
+#
+# The database: a Postgres 17 with pgvector in a service container, not Neon.
+# test/global-setup.ts sees TEST_POSTGRES_URL and makes the test database
+# there with the same roles as Neon, so CI needs no database secret. The
+# superuser password below belongs to a container that lives only for this
+# job, so it is not a secret.
+name: step-21 tests
+
+on:
+  push:
+    # Branches only: a tag push (step-NN-done) ignores `paths`, so without
+    # this every step's workflow would run on every tag.
+    branches: ["**"]
+    paths:
+      - "step-21-capstone-mcp-app/**"
+      - ".github/workflows/step-21-tests.yml"
+  pull_request:
+    paths:
+      - "step-21-capstone-mcp-app/**"
+      - ".github/workflows/step-21-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time per branch: a newer push makes an older run pointless.
+# On main a run may be deploying, so it is never cancelled there; the newer
+# run waits instead.
+concurrency:
+  group: step-21-tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  architecture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: step-21-capstone-mcp-app
+    steps:
+      - uses: actions/checkout@v5
+
+      # Plain bash and grep: nothing to install. Exit 1 means a rule is
+      # broken, exit 2 means the check could not run (a folder is missing or
+      # a search failed). Both fail the job.
+      - name: Architecture check
+        run: bash scripts/check-architecture.sh
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: step-21-capstone-mcp-app
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        # Wait until Postgres accepts connections before the steps start.
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: step-21-capstone-mcp-app/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      # The Worker imports the built widgets (widgets/dist/*.html), and the
+      # steps below call vitest directly rather than through `npm test`, so
+      # the widgets are built here first.
+      - name: Build widgets
+        run: npm run build:widgets
+
+      - name: Retrieval question set (fails on a drop)
+        run: npm run eval:retrieval:ci
+
+      - name: All other tests
+        run: npx vitest run --exclude test/retrieval-eval.test.ts
+
+  # ---- Build once, deploy that build ------------------------------
+  # Each environment is built ONCE, after the checks pass, with
+  # `cf build --mode <mode>`. The Build Output (.cloudflare/output) records the
+  # mode and is kept as an artifact, and the deploy jobs upload exactly those
+  # files with `cf deploy --prebuilt --mode <mode>`: what was checked is what
+  # ships, and a prebuilt deploy with a different mode fails by design.
+  # Building needs no Cloudflare login and no secret.
+  build:
+    needs: [architecture, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        mode: [staging, production]
+    defaults:
+      run:
+        working-directory: step-21-capstone-mcp-app
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: step-21-capstone-mcp-app/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Build (${{ matrix.mode }})
+        run: npm run build:${{ matrix.mode }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.mode }}
+          path: step-21-capstone-mcp-app/.cloudflare/output
+          include-hidden-files: true
+          retention-days: 14
+
+  # Deploys run only once the repository variable CLOUDFLARE_ACCOUNT_ID is set
+  # (Settings, Secrets and variables, Actions, Variables), with the secret
+  # CLOUDFLARE_API_TOKEN beside it (a token for the stockroom-inventory
+  # account, Workers deploy only). Until then they are skipped, so a push never
+  # fails for a missing login. The Worker's own secrets are never in CI: they
+  # already live in each Worker.
+  #
+  # The release path on main:
+  #   checks and builds -> deploy-staging -> (RELEASE.md on staging) -> deploy-production
+  # The first deploy of each Worker is made by hand (npm run
+  # deploy:staging:first, deploy:production:first), because a new Worker needs
+  # its secrets with its first version.
+  deploy-staging:
+    needs: build
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: staging
+    concurrency:
+      group: step-21-deploy-staging
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: step-21-capstone-mcp-app
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: step-21-capstone-mcp-app/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-staging
+          path: step-21-capstone-mcp-app/.cloudflare/output
+
+      - name: Deploy the staging build
+        run: npm run deploy:prebuilt:staging -- --message "CI ${{ github.sha }}"
+
+      - name: Remind the reviewer of the release gate
+        run: |
+          {
+            echo "### Staging is deployed"
+            echo ""
+            echo "Before approving production, follow step-21-capstone-mcp-app/RELEASE.md on staging:"
+            echo "the manual screen-choice eval pass (NOTES.md), the browser check and the oracle comparison (VERIFICATION.md)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Production: only after staging, and only once a reviewer approves it in
+  # the "production" environment. It deploys the production build made from
+  # the same commit, never a new one.
+  deploy-production:
+    needs: [build, deploy-staging]
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    concurrency:
+      group: step-21-deploy-production
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: step-21-capstone-mcp-app
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: step-21-capstone-mcp-app/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-production
+          path: step-21-capstone-mcp-app/.cloudflare/output
+
+      - name: Deploy the production build
+        run: npm run deploy:prebuilt:production -- --message "CI ${{ github.sha }}"

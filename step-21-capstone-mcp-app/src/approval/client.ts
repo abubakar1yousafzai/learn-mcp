@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import type { ServerContext } from "@modelcontextprotocol/server";
 import { errorForLog } from "../db/log-error";
+import { inSpan } from "../observability/span";
 import { tenantOf } from "../tenant/context";
 import { tenantEnvelope, tenantWorkflowId } from "../tenant/names";
 import { type ApprovalParams, approvalRunId, ORDER_CHANGED } from "./params";
@@ -26,10 +27,17 @@ const log = (event: string, ctx: ServerContext, poNumber: number, error: unknown
   console.error(JSON.stringify({ event, orgId, userId, requestId, po_number: poNumber, error: errorForLog(error) }));
 };
 
+// Each call is a span ("workflow start" / "workflow nudge"), with the run id
+// and no company data, so a slow or failed Workflow call shows in the trace.
+const span = <T>(op: "start" | "nudge", poNumber: number, work: () => Promise<T>) =>
+  inSpan(`workflow ${op}`, { "workflow.op": op, "stockroom.run_id": approvalRunId(poNumber) }, work);
+
 // Starts the order's run. Starting it again (a retry) finds the first one.
 export async function startApproval(ctx: ServerContext, poNumber: number): Promise<void> {
   try {
-    await workflow().create({ id: tenantWorkflowId(ctx, approvalRunId(poNumber)), params: { tenant: tenantEnvelope(ctx), po_number: poNumber } });
+    await span("start", poNumber, () =>
+      workflow().create({ id: tenantWorkflowId(ctx, approvalRunId(poNumber)), params: { tenant: tenantEnvelope(ctx), po_number: poNumber } }),
+    );
   } catch (error) {
     if (!/already exists/i.test(String(error))) log("po_approval_start_failed", ctx, poNumber, error);
   }
@@ -40,7 +48,11 @@ export async function startApproval(ctx: ServerContext, poNumber: number): Promi
 // existed, or whose run ended after 7 days) gets a new run first, so the
 // approval still leads to the order being sent. An event sent before the run
 // reaches its wait is kept for it.
-export async function nudgeApproval(ctx: ServerContext, poNumber: number, { startIfMissing = false } = {}): Promise<void> {
+export async function nudgeApproval(ctx: ServerContext, poNumber: number, options: { startIfMissing?: boolean } = {}): Promise<void> {
+  await span("nudge", poNumber, () => nudge(ctx, poNumber, options));
+}
+
+async function nudge(ctx: ServerContext, poNumber: number, { startIfMissing = false }: { startIfMissing?: boolean }): Promise<void> {
   const id = tenantWorkflowId(ctx, approvalRunId(poNumber));
   const event = { type: ORDER_CHANGED, payload: { requestId: tenantOf(ctx).requestId } };
   try {

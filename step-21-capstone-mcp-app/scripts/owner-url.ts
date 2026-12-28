@@ -9,6 +9,7 @@
 // Every database has a dev and a production string, named in
 // db/databases.ts. Stockroom Inventory has one, in its own Neon project:
 //   OWNER_URL_DEV      step-21-dev      (the default)
+//   OWNER_URL_STAGING  step-21-staging  (only with --staging)
 //   OWNER_URL_PROD     step-21          (only with --prod, so production is
 //                                        never the branch you hit by accident)
 //
@@ -19,21 +20,24 @@ import { DATABASES, type DatabaseBinding, isDatabaseBinding, SHARED_DATABASE } f
 export type OwnerTarget = { database: DatabaseBinding; connectionString: string; label: string };
 
 // Which environment's branches a script works on.
-export type Target = "dev" | "prod";
+export type Target = "dev" | "staging" | "prod";
 
 const BRANCH_LABEL: Record<Target, string> = {
   dev: "step-21-dev",
+  staging: "step-21-staging",
   prod: "step-21 (production)",
 };
 
-// Production only with --prod. Staging comes with instruction 7; until then
-// --staging stops here, so it can never fall through to the dev branches.
+// Staging only with --staging, production only with --prod. Both at once is
+// refused, so a typo never picks the wrong one.
 export function targetOf(args: string[]): Target {
-  if (args.includes("--staging")) {
-    console.error("There is no staging environment yet. Use --prod, or nothing for dev.");
+  const staging = args.includes("--staging");
+  const prod = args.includes("--prod");
+  if (staging && prod) {
+    console.error("Use --staging or --prod, not both.");
     process.exit(1);
   }
-  return args.includes("--prod") ? "prod" : "dev";
+  return prod ? "prod" : staging ? "staging" : "dev";
 }
 
 // The OWNER string for one database, or a clear exit if it isn't set.

@@ -11,20 +11,29 @@ import { WORKERS_AI_MODEL } from "../ai/vectors.ts";
 // be offered. Below it the search abstains: the nearest rule to "how do I
 // train a forklift driver?" is still *some* rule, and offering it as the
 // answer is worse than saying the rules don't cover it.
-//   bge-m3  0.5, the value step 20's question set measured for this model
-//           (off-topic questions at most 0.40, right answers at least 0.61).
-//           Inferred for Stockroom Inventory until its own question set is
-//           run against the real model (instruction 7).
+//
+// Rules and products have their own: a product's text is a short name and
+// description, so unrelated products sit closer to any question than
+// unrelated rule passages do.
+//   bge-m3  measured on 2026-12-28 with npm run eval:threshold (the question
+//           set plus the verification cases, VERIFICATION.md M1):
+//             rules     right answers at least 0.572, off-topic at most 0.392: 0.5
+//             products  right answers at least 0.612, off-topic at most 0.524
+//                       ("umbrellas" found Paper napkins at 0.524): 0.57
+//           Rerun it when the sample data, catalogText or the model changes.
 //   test    the stand-in embedder (src/ai/test-embedder.ts), 0.3 as in the
-//           book; CI's question set (test/retrieval-eval.test.ts) checks it.
-export const THRESHOLDS: Record<string, number> = {
-  [TEST_MODEL]: 0.3,
-  [WORKERS_AI_MODEL]: 0.5,
+//           book for both; CI's question set (test/retrieval-eval.test.ts)
+//           checks it.
+export type SearchKind = "rules" | "products";
+
+export const THRESHOLDS: Record<string, Record<SearchKind, number>> = {
+  [TEST_MODEL]: { rules: 0.3, products: 0.3 },
+  [WORKERS_AI_MODEL]: { rules: 0.5, products: 0.57 },
 };
 
-export function thresholdFor(model: string): number {
-  const threshold = THRESHOLDS[model];
-  if (threshold === undefined) throw new Error(`No search threshold for model ${model}.`);
+export function thresholdFor(model: string, kind: SearchKind): number {
+  const threshold = THRESHOLDS[model]?.[kind];
+  if (threshold === undefined) throw new Error(`No ${kind} search threshold for model ${model}.`);
   return threshold;
 }
 

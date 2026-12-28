@@ -153,3 +153,12 @@ export function money(cents: number): string {
   const abs = Math.abs(cents);
   return `${sign}${Math.floor(abs / 100).toLocaleString("en-US")}.${String(abs % 100).padStart(2, "0")}`;
 }
+
+// The last line of a text result that shows money. With no currency saved,
+// a model left to itself writes "$600" (VERIFICATION.md, M3); the widgets
+// already say "plain numbers", and this says it to the model too.
+export function currencyNote(currency: string | null): string {
+  return currency
+    ? `Amounts are in ${currency}.`
+    : "No currency is saved yet, so amounts are plain numbers: write them without a currency sign or name. A manager can set one with update_company_settings.";
+}

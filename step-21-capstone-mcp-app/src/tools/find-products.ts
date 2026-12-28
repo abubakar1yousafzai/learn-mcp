@@ -64,7 +64,7 @@ export function registerFindProducts(server: McpServer): void {
       let ranked;
       try {
         const candidates = await forTenant(ctx, (db) => productCandidates(db, orgId, looking_for, vector, model));
-        ranked = mergeProducts(candidates, thresholdFor(model), limit);
+        ranked = mergeProducts(candidates, thresholdFor(model, "products"), limit);
       } catch (error) {
         return storageError("find_products", error);
       }

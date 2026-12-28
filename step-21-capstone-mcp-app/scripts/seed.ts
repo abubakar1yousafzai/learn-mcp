@@ -1,4 +1,5 @@
 // npm run db:seed -- <org id> <company-a|company-b>          dev branch (step-21-dev)
+// npm run db:seed -- <org id> <company-a|company-b> --staging   staging (step-21-staging)
 // npm run db:seed -- <org id> <company-a|company-b> --prod   production (step-21)
 // npm run db:seed -- <org id> <company-a|company-b> --test   test embedder, no network
 //
@@ -24,7 +25,7 @@ import { embedder } from "./workers-ai.ts";
 const args = process.argv.slice(2);
 const [orgId = "", set = ""] = args.filter((arg) => !arg.startsWith("--"));
 if (orgId === "" || !isSampleSet(set)) {
-  console.error(`Usage: npm run db:seed -- <org id> <${SAMPLE_SETS.join("|")}> [--prod] [--test]`);
+  console.error(`Usage: npm run db:seed -- <org id> <${SAMPLE_SETS.join("|")}> [--staging|--prod] [--test]`);
   process.exit(1);
 }
 

@@ -50,7 +50,9 @@ export function registerCreatePurchaseOrder(server: McpServer): void {
     {
       title: "Create a purchase order",
       description:
-        "Submit a purchase order to one supplier in the signed-in user's company, with one line per product. It waits " +
+        "Submit a purchase order to one supplier in the signed-in user's company, with one line per product. Call it " +
+        "only when the user has given every quantity, or agreed to the ones you proposed; for \"order more X\" or " +
+        "\"reorder\" without numbers, use open_reorder_form, or ask how many. Never choose a quantity yourself. It waits " +
         "for a manager's approval (approve_purchase_order) and is not sent before. Unit costs are taken from each " +
         "product. Get supplier_id from list_suppliers and SKUs from find_products or list_stock_levels (low_only for " +
         "what to reorder). Each call makes a NEW order: if the call failed, check list_purchase_orders before retrying.",

@@ -6,7 +6,7 @@ import { SCOPES } from "../auth/scopes";
 import { forTenant } from "../db/tenant";
 import { companyCurrency } from "../inventory/dashboard";
 import { getPurchaseOrder } from "../inventory/purchase-orders";
-import { getPurchaseOrderOutputSchema as outputSchema, money, poLabel, type PurchaseOrder } from "../schemas/inventory";
+import { currencyNote, getPurchaseOrderOutputSchema as outputSchema, money, poLabel, type PurchaseOrder } from "../schemas/inventory";
 import { tenantOf } from "../tenant/context";
 import { PURCHASE_ORDER_CARD_URI } from "../widgets/resources";
 import { storageError, toolError } from "./errors";
@@ -67,7 +67,7 @@ export function registerGetPurchaseOrder(server: McpServer): void {
             type: "text",
             text:
               `${poLabel(order.po_number)} to ${order.supplier}: ${order.status}${order.late ? " (late)" : ""}, total ${money(order.total_cents)}` +
-              `${currency ? ` ${currency}` : ""}${order.expected_date ? `, expected ${order.expected_date}` : ""}.\n${lines.join("\n")}\n${nextStep(order)}`,
+              `${currency ? ` ${currency}` : ""}${order.expected_date ? `, expected ${order.expected_date}` : ""}.\n${lines.join("\n")}\n${nextStep(order)}\n${currencyNote(currency)}`,
           },
         ],
         structuredContent: { currency, order },

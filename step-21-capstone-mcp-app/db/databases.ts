@@ -12,7 +12,7 @@
 // then deploy. A tenants row may only name a binding from this list.
 //
 // ownerEnv: the .env.migrate variables that hold this database's OWNER
-// connection string for the dev and production branches (scripts only; the
+// connection string for the dev, staging and production branches (scripts only; the
 // Worker never sees them).
 //
 // No imports, so Node can run the scripts that read it without a build step.
@@ -20,9 +20,9 @@
 export const DATABASES = {
   HYPERDRIVE: {
     tier: "shared",
-    ownerEnv: { dev: "OWNER_URL_DEV", prod: "OWNER_URL_PROD" },
+    ownerEnv: { dev: "OWNER_URL_DEV", staging: "OWNER_URL_STAGING", prod: "OWNER_URL_PROD" },
   },
-} as const satisfies Record<string, { tier: "shared" | "enterprise"; ownerEnv: { dev: string; prod: string } }>;
+} as const satisfies Record<string, { tier: "shared" | "enterprise"; ownerEnv: { dev: string; staging: string; prod: string } }>;
 
 export type DatabaseBinding = keyof typeof DATABASES;
 

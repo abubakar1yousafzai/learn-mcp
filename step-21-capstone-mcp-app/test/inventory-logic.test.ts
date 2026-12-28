@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { SAMPLE_DATA } from "../db/sample-data";
 import { regressions, score } from "../evals/score";
 import { splitRules } from "../src/inventory/rules";
-import { mergeProducts, type ProductCandidate, wordQuery } from "../src/inventory/search";
-import { money } from "../src/schemas/inventory";
+import { mergeProducts, type ProductCandidate, THRESHOLDS, thresholdFor, wordQuery } from "../src/inventory/search";
+import { TEST_MODEL } from "../src/ai/test-embedder";
+import { WORKERS_AI_MODEL } from "../src/ai/vectors";
+import { currencyNote, money } from "../src/schemas/inventory";
 import { quantityProblem } from "../src/tools/record-stock-movement";
 import { citation } from "../src/tools/search-return-rules";
 import { prefillFor } from "../src/tools/open-reorder-form";
@@ -155,5 +157,38 @@ describe("the reorder form's starting values", () => {
 
   it("keeps the lines the user named, dropping SKUs and a supplier the company doesn't have", () => {
     expect(prefillFor(choices, 999, [{ sku: "C-1", quantity: 3 }, { sku: "ZZ-9", quantity: 1 }])).toEqual({ supplier_id: null, lines: [{ sku: "C-1", quantity: 3 }] });
+  });
+});
+
+describe("search thresholds (VERIFICATION.md, M1)", () => {
+  // Measured with npm run eval:threshold on 2026-12-28. If the sample data or
+  // the model changes, measure again and update both these and THRESHOLDS.
+  const measured = {
+    products: { lowestRight: 0.612, highestOffTopic: 0.524 }, // "umbrellas" found Paper napkins at 0.524
+    rules: { lowestRight: 0.572, highestOffTopic: 0.392 },
+  };
+
+  it("puts each bge-m3 threshold between the off-topic questions and the right answers", () => {
+    for (const kind of ["products", "rules"] as const) {
+      const threshold = thresholdFor(WORKERS_AI_MODEL, kind);
+      expect(threshold, kind).toBeGreaterThan(measured[kind].highestOffTopic);
+      expect(threshold, kind).toBeLessThan(measured[kind].lowestRight);
+    }
+  });
+
+  it("keeps the test embedder at the book's 0.3 for both, and refuses a model it doesn't know", () => {
+    expect(THRESHOLDS[TEST_MODEL]).toEqual({ rules: 0.3, products: 0.3 });
+    expect(() => thresholdFor("some-other-model", "products")).toThrow(/No products search threshold/);
+  });
+});
+
+describe("currencyNote (VERIFICATION.md, M3)", () => {
+  it("names the currency once one is saved", () => {
+    expect(currencyNote("USD")).toBe("Amounts are in USD.");
+  });
+
+  it("tells the model to write plain numbers, with no currency sign, until one is saved", () => {
+    expect(currencyNote(null)).toMatch(/No currency is saved yet/);
+    expect(currencyNote(null)).toMatch(/without a currency sign or name/);
   });
 });

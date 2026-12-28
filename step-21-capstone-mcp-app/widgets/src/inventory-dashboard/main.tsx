@@ -84,7 +84,7 @@ function Loaded({ tool, data, setData }: { tool: ToolApp; data: InventoryDashboa
         ]}
         note={error ? <InlineError>{error}</InlineError> : undefined}
       />
-      <div className="w-columns">
+      <div className="w-columns dash-lists">
         <Table
           title="Running low"
           subtitle={data.low_count > data.low.length ? `First ${data.low.length} of ${formatCount(data.low_count)}` : undefined}

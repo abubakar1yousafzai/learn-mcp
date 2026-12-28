@@ -6,10 +6,14 @@
   "scripts": {
     "dev": "npm run build:widgets && cf dev",
     "build": "npm run build:production",
+    "build:staging": "npm run build:widgets && cf build --mode staging",
     "build:production": "npm run build:widgets && cf build --mode production",
     "deploy": "npm run deploy:production",
+    "deploy:staging": "npm run build:widgets && cf deploy --mode staging",
     "deploy:production": "npm run build:widgets && cf deploy --mode production",
+    "deploy:staging:first": "npm run build:widgets && cf deploy --mode staging --secrets-file .env.deploy.staging",
     "deploy:production:first": "npm run build:widgets && cf deploy --mode production --secrets-file .env.deploy",
+    "deploy:prebuilt:staging": "cf deploy --prebuilt --mode staging",
     "deploy:prebuilt:production": "cf deploy --prebuilt --mode production",
     "test": "npm run build:widgets && vitest run",
     "typecheck": "cf workers types && tsc && tsc -p test && tsc -p widgets",
@@ -19,6 +23,7 @@
     "db:tenant": "node --env-file-if-exists=.env.migrate scripts/set-tenant.ts",
     "db:seed": "node --env-file-if-exists=.env.migrate --env-file-if-exists=.env.ai scripts/seed.ts",
     "eval:retrieval:ci": "vitest run test/retrieval-eval.test.ts",
+    "eval:threshold": "node --env-file-if-exists=.env.ai scripts/measure-threshold.ts",
     "check:architecture": "bash scripts/check-architecture.sh",
     "auth:generate": "auth generate --config auth.config.ts --output schema/better-auth.sql --yes"
   },

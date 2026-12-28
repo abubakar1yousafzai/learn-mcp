@@ -199,6 +199,10 @@ describe("tool contract", () => {
       const others = Object.keys(names).filter((other) => other !== tool && description(tool).includes(other));
       expect(others.length, tool).toBeGreaterThanOrEqual(2);
     }
+    // VERIFICATION.md, M2: "order more ice packs" made an order with a
+    // quantity the model chose. create_purchase_order sends that to the form.
+    expect(description("create_purchase_order")).toMatch(/open_reorder_form/);
+    expect(description("create_purchase_order")).toMatch(/Never choose a quantity yourself/);
   });
 
   it("offers only widget pages as resources, and no prompts", async () => {

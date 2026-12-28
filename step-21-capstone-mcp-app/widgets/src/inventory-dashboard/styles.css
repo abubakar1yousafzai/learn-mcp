@@ -4,3 +4,10 @@
   display: grid;
   gap: 12px;
 }
+
+/* The three lists have three or four columns each, so they need more room
+   than the shared 200px: at chat width (about 700px) three side by side cut
+   off "On hand" (VERIFICATION.md, M5). Below about 1,000px they stack. */
+.dash-lists {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+}

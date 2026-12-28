@@ -1,4 +1,5 @@
 // npm run db:migrate                        the shared database, step-21-dev branch
+// npm run db:migrate -- --staging           the shared database, step-21-staging
 // npm run db:migrate -- --prod              the shared database, step-21 (production)
 // npm run db:migrate -- --db <BINDING>      one other database (see db/databases.ts)
 // npm run db:migrate:all                    EVERY tenant database, dev branches

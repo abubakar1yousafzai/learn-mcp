@@ -72,7 +72,7 @@ export function registerSearchReturnRules(server: McpServer): void {
             "upload them again with add_return_rules_document.",
         );
       }
-      const passages = aboveThreshold(found.hits, thresholdFor(model)).map((p) => ({ ...p, similarity: Math.round(p.similarity * 1000) / 1000 }));
+      const passages = aboveThreshold(found.hits, thresholdFor(model, "rules")).map((p) => ({ ...p, similarity: Math.round(p.similarity * 1000) / 1000 }));
       if (passages.length === 0) {
         return abstain("No return rule covers that. Tell the user the company's rules don't say; don't answer from general knowledge.");
       }

@@ -16,9 +16,10 @@ import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 // the tests), and widget pages are imported with Vite's `?raw` suffix.
 //
 // Secrets are declared here (bindings.secret) but never written here. A new
-// Worker gets them with its first deploy (npm run deploy:production:first, from
-// the git-ignored .env.deploy), and later changes are made with
-// `npx cf workers secrets update <NAME>`, which you run yourself.
+// Worker gets them with its first deploy (npm run deploy:staging:first or
+// deploy:production:first, from the git-ignored .env.deploy.staging or
+// .env.deploy), and later changes are made with
+// `npx cf workers secrets update <NAME>` (add --mode staging), which you run yourself.
 // Locally they come from .dev.vars.
 // ---- Environments ---------------------------------------------------------
 //
@@ -26,14 +27,15 @@ import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 //   development (cf dev),   your laptop            production's shape with local
 //   test (Vitest)                                  simulations: local D1 and Durable
 //                                                  Object; Neon step-21-dev through .env
+//   staging                 learn-mcp-step-21-     its own D1, Hyperdrive (Neon
+//                           staging                step-21-staging), Durable
+//                                                  Object and Workflow
 //   production (cf build    learn-mcp-step-21      the resources below
 //   and cf deploy default)
 //
-// Staging (its own Worker and resources) is added in instruction 7: add an
-// ENVIRONMENTS entry with its own resources and a case at the end of this file.
-//
-// Every name built from the Worker name (D1, the Durable Object's worker)
-// comes from the entry. The ids are not secrets.
+// Every name built from the Worker name (D1, the Durable Object's worker, the
+// Workflow) comes from the entry, so staging can never bind one of
+// production's resources. The ids are not secrets.
 type Environment = {
   /** The Worker's name. The D1 name is built from it. */
   name: string;
@@ -61,6 +63,17 @@ const ENVIRONMENTS = {
     // subdomain. With a domain of your own on this account, add for example
     // "mcp.example.com" here, set authUrl to "https://mcp.example.com", deploy,
     // and reconnect Claude and ChatGPT (tokens name the old URL).
+    domains: [],
+  },
+  staging: {
+    name: "learn-mcp-step-21-staging",
+    authUrl: "https://learn-mcp-step-21-staging.stockroom-inventory-6aa.workers.dev",
+    // learn-mcp-step-21-staging-auth, auth migrations applied.
+    d1Id: "7dacc7ec-26f0-4315-8d62-bb58bfec1d2c",
+    // learn-mcp-step-21-staging-db (Neon branch step-21-staging, as
+    // stockroom_app, caching off). Created by you, because the request holds
+    // the role's password.
+    hyperdrive: "a52762f7712945318fa4a2563c0169d5",
     domains: [],
   },
 } satisfies Record<string, Environment>;
@@ -210,8 +223,10 @@ export default defineConfig(({ mode }) => {
     case "development":
     case "test":
       return workerFor(ENVIRONMENTS.production);
+    case "staging":
+      return workerFor(ENVIRONMENTS.staging);
     default:
       // Any other mode, such as a typo, must never fall through to production.
-      throw new Error(`Unknown mode "${mode}". Use production, development or test.`);
+      throw new Error(`Unknown mode "${mode}". Use production, staging, development or test.`);
   }
 });

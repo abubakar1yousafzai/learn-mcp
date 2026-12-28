@@ -126,11 +126,16 @@ describe("the inventory chapter", () => {
     expect(order.structuredContent.order).toMatchObject({ status: "rejected", decision_reason: "Lids are covered by PO-4." });
     const late = await tool(p.a.manager, "list_purchase_orders", { show: "late" });
     expect(late.structuredContent.orders.map((o: { po_number: number }) => o.po_number)).toEqual([2]);
+    expect(late.content[0].text).toContain(`Amounts are in ${p.a.settings.currency}.`);
   });
 
   it("the dashboard agrees with all of it, in A's currency", async () => {
-    const d = (await tool(p.a.manager, "show_inventory_dashboard", {})).structuredContent;
+    const shown = await tool(p.a.manager, "show_inventory_dashboard", {});
+    const d = shown.structuredContent;
     expect(d.currency).toBe(p.a.settings.currency);
+    // The text carries the figures and the currency on its own (M3, M4).
+    expect(shown.content[0].text).toContain(`Amounts are in ${p.a.settings.currency}.`);
+    expect(shown.content[0].text).toMatch(/Give the user these figures in your reply too/);
     // LID-12 was restocked by PO-4; BOX-M and ICE-PK are still low.
     expect(d.low.map((l: { sku: string }) => l.sku)).toEqual(["BOX-M", "ICE-PK"]);
     expect(d.orders).toMatchObject({ waiting: 0, late: 1, open: 1 });
