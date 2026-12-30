@@ -1,6 +1,6 @@
 # Step 21 notes: Stockroom Inventory
 
-Live `/mcp` URL: not deployed yet (added at the production deploy, instruction 7).
+Live `/mcp` URL: https://learn-mcp-step-21.stockroom-inventory-6aa.workers.dev/mcp (production, first deployed 2026-12-30, version 175f72a8)
 
 ## Product and client
 
@@ -264,3 +264,133 @@ Score each cell: pass, also_ok, or fail with a few words on what happened.
 | 24 | manager | `update_company_settings`, confirmation asked | pass: confirmation asked, then USD and every 2 days saved; it warned that existing amounts aren't converted |  | not run |
 | 25 | manager | `invite_member` as staff | pass: invited as staff, link given, no email sent |  | pass: invited as staff, no confirmation |
 | | | **Total passing** | 21 of 25 (pass or also_ok); 8 and 13 had wrong wording, 22 couldn't run, 10 failed | not run | 5 of the 6 manager cases run (18, 19, 21, 23, 25); 20 not comparable; 22 and 24 not run |
+
+## Instruction 8: hand-over
+
+**Billing and directory listing are not built.** Neither was chosen (see "Extras left out"): the pilot companies are invoiced, and the product is not public until the pilot is done. So there are no plans, Stripe checkout or `DISTRIBUTION.md` in this step.
+
+### Screenshots (production, 2026-12-30)
+
+On the production URL, as a new manager whose company was loaded with sample set `company-a`:
+
+- **Claude:** `claude.png` (stock table), `claude-1.png` (purchase-order card), `claude-2.png` (dashboard), `claude-4.png` (reorder form, not submitted). One prompt each.
+- **ChatGPT:** `chatgpt.png` (purchase-order card and stock table) and `chatgpt-1.png` (dashboard), all three from one prompt asking for the three things together.
+- The dashboard shows a stock value of 2,965.70, the same as oracle case 1 (`verification/oracle.md`).
+
+### Architecture
+
+```mermaid
+flowchart LR
+  subgraph Clients
+    C1["claude.ai / Claude Desktop"]
+    C2["ChatGPT"]
+  end
+  IdP["Company identity provider<br/>(OIDC or SAML, optional)"]
+
+  subgraph Worker["Cloudflare Worker learn-mcp-step-21"]
+    MCP["/mcp<br/>createMcpHandler, 23 tools"]
+    AUTH["Better Auth<br/>OAuth, organizations, SSO"]
+    TEN["Tenant module<br/>company, user, role per request"]
+    UI["ui:// widgets<br/>stock table, reorder form,<br/>PO card, dashboard"]
+    DO["Durable Object UserState<br/>org:orgId:user:userId<br/>rate limits"]
+    WF["Workflow po-approval<br/>send, overdue checks"]
+  end
+
+  D1[("D1 auth database")]
+  HD["Hyperdrive<br/>caching off"]
+  NEON[("Neon Postgres<br/>row-level security<br/>pgvector")]
+  AI["Workers AI<br/>bge-m3"]
+
+  C1 & C2 -->|"OAuth token"| MCP
+  C1 & C2 -.->|"sign in"| AUTH
+  IdP -.-> AUTH
+  AUTH --- D1
+  MCP --> TEN
+  TEN -->|"membership and role"| D1
+  MCP --> DO
+  MCP --> UI
+  TEN -->|"one transaction,<br/>app.tenant_id set"| HD --> NEON
+  MCP -->|"start, po-changed event"| WF
+  WF -->|"re-checks approver"| D1
+  WF --> HD
+  MCP -->|"embed search text"| AI
+```
+
+- Every request: the token gives the company, the tenant module re-reads membership and role in D1, the Durable Object counts the call, and the tool runs in one Neon transaction with the company set, so row-level security filters every row.
+- Every Workflow run carries the tenant envelope (`orgId`, `userId`, `requestId`) and re-checks the approver right before it sends an order.
+
+### Setup for a new client
+
+Shared tier, so a new company needs no new Cloudflare or Neon resource. The operator steps are only for SSO.
+
+1. **Connect.** The manager adds a custom connector with the production URL (`https://learn-mcp-step-21.stockroom-inventory-6aa.workers.dev/mcp`): claude.ai under Settings, Connectors; ChatGPT as a custom MCP server in ChatGPT Plugins.
+2. **Sign up.** On the sign-in page the manager signs up with email and password. A company is created for them, with them as manager.
+3. **Settings.** "Set our currency to USD, remind me about orders every 2 days, suppliers take 5 days by default." This calls `update_company_settings` and asks to confirm. Until a currency is saved, amounts are plain numbers.
+4. **Data.** Add suppliers and products by asking (`upsert_supplier`, `upsert_product`), then the opening stock as a count per product (`record_stock_movement`), then upload the return rules (`add_return_rules_document`). For a demo, the operator loads a sample set instead: `npm run db:seed -- <org id> company-a --prod`.
+5. **Staff.** "Invite ali@client.com as staff" (`invite_member`) gives a link. Staff open it, sign up with that email and accept. Only a verified email can accept (see Known limits).
+6. **SSO (optional).** The operator adds the client's identity provider origin to `SSO_IDP_ORIGINS` and redeploys; the manager then registers the provider for the company. Staff signing in through it join as staff.
+7. **Check.** Ask "How is the stockroom doing?" and compare the dashboard with the client's own figures. Then run the client's acceptance tests (`CLIENT.md`).
+
+### Known limits and fallbacks
+
+| Limit | What happens | Fallback or plan |
+| --- | --- | --- |
+| No email service | Invitations and order sending give a link or a card. Nothing is emailed, and Stockroom can't verify an email itself, so staff who don't use SSO need their email marked verified by the operator before they can accept | SSO for clients with an identity provider; an email service is the first thing to add after the pilot |
+| One stockroom per company | No locations or transfers | Add a locations table if a client has two sites |
+| Rate limits | 20 writes and 60 reads a minute per user; the next call is refused with a wait time | Raise per company if a client needs it |
+| Client without widgets | Each tool also returns a short text summary with the figures (M4 fix) | Works in any MCP client |
+| Client without elicitation | Manager decisions use the two-call fallback: the user types the order's label | Same safety, one extra message |
+| The model chooses a quantity | Seen once in the eval (case 10, M2). The tool description now says never to choose one | The order still waits for a manager's approval |
+| Search by meaning | Thresholds (0.5 rules, 0.57 products) were measured on the sample data only | Exact SKU and name search always works; rerun `npm run eval:threshold` on a client's catalog |
+| Currency | One currency per company; changing it doesn't convert amounts | Set it once at setup |
+| Approval wait | A run waits 7 days for a decision, then ends | Approving later starts a new run |
+| Neon scales to zero | The first call after a quiet period is slower | Acceptable for a stockroom; keep compute always on for a large client |
+| Neon Free compute | The eval used up the free compute hours on one branch | Production runs on the Launch plan (see Price) |
+| Not tested | Claude Desktop, and ChatGPT as staff (eval not run) | Run before the first paying client |
+| No CSV import, no dedicated database | Catalogs are entered through chat; every company is on shared tables | Queues import and the enterprise tier come back when a client asks |
+
+### Three-minute demo script
+
+Staging, company A's sample data, two chats side by side: one signed in as staff, one as manager.
+
+| Time | Who | Say or do | What they see |
+| --- | --- | --- | --- |
+| 0:00 | You | "Your staff check stock and order by asking. A manager approves every order. Each company sees only its own data." | |
+| 0:20 | Staff | "What's running low?" | Stock table: ICE-PK, BOX-M and LID-12 below their reorder point |
+| 0:45 | Staff | "Let's reorder what's low from Bluewave." | Reorder form, prefilled with reorder quantities. Change one number, submit. A new purchase order, waiting for approval |
+| 1:15 | Staff | "Approve it." | Refused: staff can't approve. Point out the role check |
+| 1:30 | Manager | "How is the stockroom doing?" | Dashboard: stock value, low items, PO-2 late, orders waiting |
+| 1:55 | Manager | "Show me the new order, then approve it." | Purchase-order card, a confirmation asked, then approved and marked sent by the Workflow |
+| 2:25 | Staff | "How do we send back a damaged carton?" | An answer citing the return rules document and line |
+| 2:45 | You | "Everything is in the audit log, every company is isolated by the database itself, and it works in ChatGPT too." | Optional: the same question in ChatGPT |
+
+If a step fails live, show the text summary in the reply: every tool returns the figures in text too.
+
+### Suggested monthly price
+
+**Suggested: USD 49 per company per month, up to 10 users, invoiced during the pilot.** The target market is international: small distributors and retailers abroad (for example the US and UK), priced in USD. A price for Pakistan would need its own reasoning, in PKR. The first two pilot companies get the first month free in return for feedback and the acceptance tests.
+
+**What it costs to run** (checked on 2026-12-28):
+
+| Item | Price | Source | For the pilot | Label |
+| --- | --- | --- | --- | --- |
+| Workers Paid | USD 5 a month per account; 10 million requests and 30 million CPU ms included | [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) | Fixed USD 5; a small company makes a few thousand calls a month | Verified (price), Inferred (usage) |
+| D1 | 25 billion rows read, 50 million written, 5 GB included on Paid | same page | Inside the included usage | Verified (price), Inferred (usage) |
+| Hyperdrive | Unlimited queries on Paid | same page | 0 | Verified |
+| Durable Objects | 1 million requests and 400,000 GB-s included | [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) | One request per tool call: inside the included usage | Verified (price), Inferred (usage) |
+| Workflows | 500,000 steps and 1 GB-month included; no CPU while waiting | [Workflows pricing](https://developers.cloudflare.com/workflows/reference/pricing/) | A few steps per order: inside the included usage | Verified (price), Inferred (usage) |
+| Workers AI | 10,000 neurons a day free; bge-m3 USD 0.012 per million input tokens | [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) | Searches and catalog saves stay in the free allowance | Verified (price), Inferred (usage) |
+| Neon Launch | No minimum; USD 0.106 per CU-hour, USD 0.35 per GB-month | [Neon pricing](https://neon.com/pricing) | About 2 active hours a day at 0.25 CU is 15 CU-hours, about USD 1.60 a month per busy company; storage well under 1 GB | Verified (price), Inferred (usage) |
+
+So the platform costs about **USD 5 fixed plus under USD 2 per company a month** at pilot scale (Inferred). The Neon Free plan is not enough for production: the eval alone used up a branch's compute.
+
+**Why 49 and not cost plus a margin:**
+
+- Running cost is tiny next to the value, so cost is the floor, not the price. The price pays for support, onboarding (setup steps above, about two hours per company) and improvements.
+- One avoided stock-out or one late order caught pays for a month for a small distributor (Inferred, to be checked in the `CLIENT.md` interview).
+- Per company, not per user, so a manager isn't put off inviting staff, and it matches how Stockroom already sells the sales assistant. The 10-user cap (a contract term for now; the code doesn't enforce it, since billing isn't built) and the rate limits keep the cost per company predictable.
+- At 10 companies that is USD 490 a month against about USD 25 of platform cost (Inferred). Self-serve billing (step 20) comes back when companies sign up on their own.
+
+## Reflection
+
+- **What I learned:** I learned to reuse an app I had already built. Stockroom's sales assistant from steps 1 to 20 became the base for the new Stockroom Inventory: I kept its sign-in, tenant module, database helpers and widget build, and replaced only the sales parts. I also learned how an oracle works. I made an answer key from the sample data without looking at the server's code, then compared the AI's answers with it: did Claude choose the right tool and show the right widget, and were the numbers the tools returned the same as my answer key.
